@@ -1,4 +1,5 @@
 from types import SimpleNamespace
+import json
 from pathlib import Path
 import sys
 
@@ -11,6 +12,7 @@ from sqlalchemy.pool import StaticPool
 from backend.services import ocr_jobs
 from backend.persistence.models import Base, Page as DbPage, Project as DbProject
 from backend.domain.page import Page
+from backend.domain.ocr_masks import OcrMasks
 from backend.services.job_store import JobStore
 from backend.runtime.gate import RuntimeGate
 
@@ -40,6 +42,8 @@ def test_run_ocr_job_with_fake_processes_persists_or_releases_gate(tmp_path, mon
                         [sys.executable, "-u", "-m", "backend.tests.fake_worker", role])
 
     def fake_prepare(project, config, on_page_rasterized):
+        assert config.ingestion.page_masks.default_mask.exclude[0].y1 == .1
+        assert config.ingestion.page_masks.for_page(1).exclude == []
         image = Path(config.temp_dir) / "page.png"
         image.parent.mkdir(parents=True, exist_ok=True)
         image.write_bytes(b"test image contents")
@@ -66,6 +70,10 @@ def test_run_ocr_job_with_fake_processes_persists_or_releases_gate(tmp_path, mon
         disambiguate_ij=True,
         strict_top_to_bottom=False,
         device="cpu",
+        page_masks=OcrMasks.model_validate({
+            "default_mask": {"exclude": [{"x0": 0, "y0": 0, "x1": 1, "y1": .1}]},
+            "pages": {"2": {}},
+        }),
     )
 
     run_job = ocr_jobs.run_ocr_job
@@ -89,6 +97,8 @@ def test_run_ocr_job_with_fake_processes_persists_or_releases_gate(tmp_path, mon
     else:
         assert saved_job.ocr_pages == 1
         assert Path(saved_job.transcript_path).read_text(encoding="utf-8") == "Æble, ø og Å — 日本語"
+        snapshot = json.loads(Path(saved_job.project_json_path).read_text(encoding="utf-8"))
+        assert snapshot["project"]["page_masks"] == request_config.page_masks.model_dump(mode="json")
     assert ocr_jobs.runtime_gate.snapshot()["runtime_state"] == "idle"
 
     with sessions() as db:
