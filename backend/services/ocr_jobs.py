@@ -84,6 +84,9 @@ def run_ocr_job(
             config.ingestion.dpi = request_config.dpi
         if request_config.binarization_threshold is not None:
             config.ingestion.binarization_threshold = request_config.binarization_threshold
+        page_masks = getattr(request_config, "page_masks", None)
+        if page_masks is not None:
+            config.ingestion.page_masks = page_masks.model_copy(deep=True)
         if request_config.ocr_model_path is not None:
             config.ocr.model_path = request_config.ocr_model_path
         if request_config.disambiguate_ij is not None:

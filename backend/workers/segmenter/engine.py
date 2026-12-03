@@ -8,6 +8,7 @@ from typing import Any, Iterable, TYPE_CHECKING
 from backend.domain.line import Line
 from backend.domain.page import Page
 from backend.domain.project_config import ProjectConfig
+from backend.pipeline.masking import apply_ocr_mask
 from backend.workers.segmenter.reading_order import _bbox_from_meta, _sort_lines_within_regions
 
 if TYPE_CHECKING:
@@ -56,8 +57,16 @@ def segment(page: Page, config: ProjectConfig, model: SegmentationTaskModel) -> 
     from kraken.ketos.util import to_ptl_device
     from kraken.lib.segmentation import extract_polygons
 
+    mask = config.ingestion.page_masks.for_page(page.page_number)
     with Image.open(page.image_path) as source:
-        image = source.copy()
+        image = apply_ocr_mask(source, mask)
+
+    # Blank or fully excluded pages need no ML inference. Extraction below also
+    # uses this working image, so original pixels never leak back into OCR crops.
+    if (mask.include is not None or mask.exclude) and image.convert("L").getextrema() == (255, 255):
+        page.lines = []
+        page.metadata["segmentation"] = {"line_count": 0}
+        return page
 
     # Kraken 7 uses Lightning accelerator/device settings, not a torch device
     # string. Its CLI helper also handles MPS and indexed CUDA devices.
