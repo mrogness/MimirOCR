@@ -1,13 +1,14 @@
 """Load Kraken segmentation and write binarized line crops."""
 from __future__ import annotations
 
-from dataclasses import asdict, replace
+from dataclasses import asdict, fields, replace
 import os
 from typing import Any, Iterable, TYPE_CHECKING
 
 from backend.domain.line import Line
 from backend.domain.page import Page
 from backend.domain.project_config import ProjectConfig
+from backend.pipeline.masking import iter_ocr_regions
 from backend.workers.segmenter.reading_order import _bbox_from_meta, _sort_lines_within_regions
 
 if TYPE_CHECKING:
@@ -56,8 +57,9 @@ def segment(page: Page, config: ProjectConfig, model: SegmentationTaskModel) -> 
     from kraken.ketos.util import to_ptl_device
     from kraken.lib.segmentation import extract_polygons
 
+    mask = config.ingestion.page_masks.for_page(page.page_number)
     with Image.open(page.image_path) as source:
-        image = source.copy()
+        source_image = source.copy()
 
     # Kraken 7 uses Lightning accelerator/device settings, not a torch device
     # string. Its CLI helper also handles MPS and indexed CUDA devices.
@@ -69,27 +71,50 @@ def segment(page: Page, config: ProjectConfig, model: SegmentationTaskModel) -> 
         num_threads=int(os.getenv("MIMIR_SEGMENTATION_THREADS", "1")),
         raise_on_error=config.segmentation.seg_raises_error,
     )
-    seg = model.predict(im=image, config=inference)
-    if not isinstance(seg, Segmentation):
-        raise TypeError(f"Kraken 7 must return Segmentation, got: {type(seg).__name__}")
-    seg = _ordered_segmentation(seg, config.segmentation.strict_top_to_bottom)
 
-    # Convert to grayscale and invert strictly for Kraken's extraction mapping requirements
-    inv_img = ImageOps.invert(image.convert("L"))
-    polygons = extract_polygons(inv_img, seg)
+    def polygons():
+        # Isolate explicit regions before detection, so a line cannot bridge
+        # newspaper columns. Translate geometry back for full-page review.
+        for image, dx, dy, region_index in iter_ocr_regions(source_image, mask):
+            if (mask.include or mask.exclude) and image.convert("L").getextrema() == (255, 255):
+                continue
+            seg = model.predict(im=image, config=inference)
+            if not isinstance(seg, Segmentation):
+                raise TypeError(f"Kraken 7 must return Segmentation, got: {type(seg).__name__}")
+            seg = _ordered_segmentation(seg, config.segmentation.strict_top_to_bottom)
+            inv_img = ImageOps.invert(image.convert("L"))
+            for line_img, meta in extract_polygons(inv_img, seg):
+                yield line_img, _translate_line(meta, dx, dy), region_index
 
     lines_dir = os.path.join(config.temp_dir, "lines", page.id)
     os.makedirs(lines_dir, exist_ok=True)
 
     # Preserve the line-level input preprocessing used by the Calamari model.
     threshold = config.ingestion.binarization_threshold
-    page.lines = _save_and_binarize_segmented_lines(polygons, page.id, lines_dir, threshold)
+    page.lines = _save_and_binarize_segmented_lines(polygons(), page.id, lines_dir, threshold)
 
     page.metadata["segmentation"] = {
         "line_count": len(page.lines),
         "lines_dir": lines_dir,
+        "text_region_count": len(mask.include),
     }
     return page
+
+
+def _translate_line(meta, dx: int, dy: int):
+    """Keep Kraken dataclasses while moving crop-local line geometry to page pixels."""
+    if not dx and not dy:
+        return meta
+    names = {field.name for field in fields(meta)}
+    changes = {}
+    for name in ("baseline", "boundary"):
+        points = getattr(meta, name, None)
+        if name in names and points:
+            changes[name] = [(x + dx, y + dy) for x, y in points]
+    bbox = getattr(meta, "bbox", None)
+    if "bbox" in names and bbox:
+        changes["bbox"] = (bbox[0] + dx, bbox[1] + dy, bbox[2] + dx, bbox[3] + dy)
+    return replace(meta, **changes)
 
 
 def _save_and_binarize_segmented_lines(polygons: Iterable[Any], page_id: str, lines_dir: str, threshold: int) -> list[Line]:
@@ -98,11 +123,13 @@ def _save_and_binarize_segmented_lines(polygons: Iterable[Any], page_id: str, li
 
     Restore black-on-white polarity, preserve Kraken metadata with a one-based source-order
     index, and fall back to crop dimensions when metadata omits the bounding box.
+    Items optionally carry an explicit text-region number after their image/metadata pair.
     """
     from PIL import ImageOps
 
     lines: list[Line] = []
-    for idx, (line_img, meta) in enumerate(polygons, start=1):
+    for idx, item in enumerate(polygons, start=1):
+        line_img, meta = item[:2]
         filename = f"{idx:06d}.png"
         line_path = os.path.join(lines_dir, filename)
 
@@ -116,6 +143,8 @@ def _save_and_binarize_segmented_lines(polygons: Iterable[Any], page_id: str, li
 
         baseline_info = asdict(meta)
         baseline_info["source_order"] = idx
+        if len(item) > 2 and item[2] is not None:
+            baseline_info["text_region"] = item[2]
 
         bbox = _bbox_from_meta(meta)
         if bbox is None:

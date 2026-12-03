@@ -54,6 +54,7 @@ nav:
   - First OCR Walkthrough: tutorials/first-ocr-run.md
   - Contributing: contributing.md
   - How-to Guides:
+      - Select the OCR Area: how-to/ocr-masks.md
       - Add an API Endpoint: how-to/add-api-endpoint.md
       - Change a Vue Composable: how-to/change-composable.md
       - Change a Worker Payload: how-to/change-worker-payload.md

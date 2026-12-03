@@ -126,14 +126,17 @@ describe('line editing persistence', () => {
   })
 
   it('deletes, renumbers and records a restorable snapshot', async () => {
+    editor.line.text_region = 2
     await editor.deleteLine(editor.line)
     expect(editor.pages.value[0].lines.map(line => [line.id, line.line_order])).toEqual([[102, 1]])
     expect(editor.selectedLineId.value).toBeNull()
     expect(editor.activeLineId.value).toBeNull()
-    expect(editor.undoStack.value[0]).toMatchObject({ type: 'delete', lineSnapshot: { id: 101 } })
+    expect(editor.undoStack.value[0]).toMatchObject({ type: 'delete', lineSnapshot: { id: 101, text_region: 2 } })
     editor.backendFetch.mockResolvedValueOnce({ ok: true, json: async () => ({ line: editor.line }) })
     await editor.undoLastAction()
     expect(editor.backendFetch.mock.lastCall[0]).toBe('/lines/restore')
+    expect(JSON.parse(editor.backendFetch.mock.lastCall[1].body).line.text_region).toBe(2)
+    expect(editor.pages.value[0].lines[0].text_region).toBe(2)
     expect(editor.pages.value[0].lines.map(line => line.id)).toEqual([101, 102])
     expect(editor.canUndo.value).toBe(false)
   })

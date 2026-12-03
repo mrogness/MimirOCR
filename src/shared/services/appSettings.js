@@ -1,8 +1,36 @@
 /**
  * @file Persist application and project settings and apply frontend theme preferences.
  */
+import { computed, ref } from 'vue'
+import { emptyOcrMasks, normalizeOcrMasks } from '../../features/projects/ocrMasks'
+
 const BRAND_THEME_KEY = 'mimir.ui.brandTheme'
 const PROJECT_SETTINGS_PREFIX = 'mimir.projectSettings.'
+const projectSettingsRevision = ref(0)
+
+// localStorage events cover other app windows; local writes notify readers below.
+function onProjectSettingsStorage(event) {
+  if (event.key === null || event.key.startsWith(PROJECT_SETTINGS_PREFIX)) {
+    projectSettingsRevision.value += 1
+  }
+}
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', onProjectSettingsStorage)
+  import.meta.hot?.dispose(() => window.removeEventListener('storage', onProjectSettingsStorage))
+}
+
+/** One writable project preference shared by upload controls and export controls. */
+export function useProjectSpreadMode(projectId) {
+  return computed({
+    get() {
+      projectSettingsRevision.value
+      return getProjectSettings(projectId.value).spreadMode
+    },
+    set(value) {
+      saveProjectSettings(projectId.value, { spreadMode: value })
+    },
+  })
+}
 
 export const PERFORMANCE_PROFILE_OPTIONS = [
   {
@@ -104,6 +132,8 @@ function defaultProjectSettings() {
     spreadMode: 'split-spread',
     strictTopToBottom: false,
     ijDisambiguation: true,
+    pageMasks: emptyOcrMasks(),
+    maskSource: '',
   }
 }
 
@@ -133,6 +163,8 @@ export function getProjectSettings(projectId) {
       spreadMode: parsed.spreadMode === 'single' ? 'single' : 'split-spread',
       strictTopToBottom: parsed.strictTopToBottom === true,
       ijDisambiguation: parsed.ijDisambiguation !== false,
+      pageMasks: normalizeOcrMasks(parsed.pageMasks),
+      maskSource: typeof parsed.maskSource === 'string' ? parsed.maskSource : '',
     }
   } catch (_error) {
     return defaults
@@ -158,6 +190,12 @@ export function saveProjectSettings(projectId, nextSettings) {
   safe.spreadMode = safe.spreadMode === 'single' ? 'single' : 'split-spread'
   safe.strictTopToBottom = safe.strictTopToBottom === true
   safe.ijDisambiguation = safe.ijDisambiguation !== false
-  if (key) localStorage.setItem(key, JSON.stringify(safe))
+  safe.pageMasks = normalizeOcrMasks(safe.pageMasks)
+  safe.maskSource = typeof safe.maskSource === 'string' ? safe.maskSource : ''
+  const serialized = JSON.stringify(safe)
+  if (key && localStorage.getItem(key) !== serialized) {
+    localStorage.setItem(key, serialized)
+    projectSettingsRevision.value += 1
+  }
   return safe
 }

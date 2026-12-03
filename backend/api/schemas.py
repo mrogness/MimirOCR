@@ -7,6 +7,7 @@ from datetime import datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+from backend.domain.ocr_masks import OcrMasks
 
 
 class ProjectBase(BaseModel):
@@ -48,6 +49,7 @@ class ProjectLineRead(BaseModel):
     id: int
     page_id: int | None = None
     line_order: int | None = None
+    text_region: int | None = Field(default=None, ge=1)
     img_path: str | None = None
     bounding_box: dict[str, int] | None = None
     polygon_points: list[list[float]] | None = None
@@ -83,6 +85,7 @@ class DeletedLineSnapshot(BaseModel):
     id: int
     page_id: int
     line_order: int | None = None
+    text_region: int | None = Field(default=None, ge=1)
     img_path: str | None = None
     bounding_box: dict[str, Any] | None = None
     polygon_points: list[list[float]] | None = None
@@ -154,6 +157,7 @@ class OCRConfigOverride(BaseModel):
     ocr_model_path: str | None = None
     strict_top_to_bottom: bool | None = None
     disambiguate_ij: bool | None = None
+    page_masks: OcrMasks | None = None
 
 
 class OcrJobStartRequest(BaseModel):

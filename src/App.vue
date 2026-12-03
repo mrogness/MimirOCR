@@ -48,7 +48,7 @@ const toggleSidebar = () => {
     </aside>
 
     <!-- Main Content Area -->
-    <main class="flex-1 min-h-0 overflow-hidden p-8">
+    <main class="flex-1 min-h-0 min-w-0 overflow-hidden p-8">
       <router-view />
     </main>
   </div>

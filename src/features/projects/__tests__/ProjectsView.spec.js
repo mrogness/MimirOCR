@@ -1,4 +1,5 @@
 import { mount, flushPromises } from '@vue/test-utils'
+import { ref } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { beforeEach, afterEach, vi } from 'vitest'
 import { jsonResponse, stubObjectUrls } from '../../../test/helpers'
@@ -9,6 +10,8 @@ vi.mock('../components/BinarizedPdfPreview.vue', () => ({ default: { template: '
 import { backendFetch } from '../../../shared/services/backend'
 import { useBackendRuntime } from '../../../shared/composables/useBackendRuntime'
 import ProjectsView from '../ProjectsView.vue'
+import { useExportPdf } from '../../review/composables/useExportPdf'
+import { getProjectSettings } from '../../../shared/services/appSettings'
 
 describe('project upload and OCR workflow', () => {
   let wrapper, router, started, completed, failUpload
@@ -49,7 +52,7 @@ describe('project upload and OCR workflow', () => {
       { path: '/', name: 'home', component: { template: '<div />' } },
     ] })
     await router.push('/projects/7')
-    wrapper = mount({ template: '<RouterView />' }, { global: { plugins: [router] } })
+    wrapper = mount({ template: '<RouterView />' }, { attachTo: document.body, global: { plugins: [router] } })
     await flushPromises()
     await vi.advanceTimersByTimeAsync(0)
     const fileInput = wrapper.get('input[type="file"]')
@@ -58,6 +61,45 @@ describe('project upload and OCR workflow', () => {
     await flushPromises()
   })
   afterEach(() => { wrapper.unmount(); vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals() })
+
+  it('keeps setup open after selection and lets the user collapse it without replacing the preview', async () => {
+    const settings = wrapper.get('#project-settings-panel')
+    const preview = wrapper.getComponent({ name: 'PdfSelectionPreview' }).element
+    expect(settings.isVisible()).toBe(true)
+    expect(wrapper.get('[aria-label="Collapse project settings"]').attributes('aria-expanded')).toBe('true')
+    await wrapper.getComponent({ name: 'OcrSettingsPanel' }).find('input[type="number"]').setValue('400')
+    await settings.trigger('keydown', { key: 'Escape' })
+    expect(settings.isVisible()).toBe(false)
+    expect(wrapper.getComponent({ name: 'PdfSelectionPreview' }).element).toBe(preview)
+    await wrapper.get('[aria-label="Expand project settings"]').trigger('click')
+    expect(wrapper.getComponent({ name: 'OcrSettingsPanel' }).find('input[type="number"]').element.value).toBe('400')
+  })
+
+  it('synchronizes source page layout between project controls and export state', async () => {
+    const exportApi = useExportPdf({ projectId: ref(7), backendFetch })
+    const sourceLayout = wrapper.get('select')
+    await sourceLayout.setValue('single')
+    expect(exportApi.exportSettings.value.spread_mode).toBe('single')
+    expect(getProjectSettings(7).spreadMode).toBe('single')
+    exportApi.exportSettings.value.spread_mode = 'split-spread'
+    await flushPromises()
+    expect(sourceLayout.element.value).toBe('split-spread')
+    expect(wrapper.getComponent({ name: 'OcrSettingsPanel' }).props('spreadMode')).toBe('split-spread')
+  })
+
+  it('persists the preview threshold and sends it to the OCR job', async () => {
+    const preview = wrapper.getComponent({ name: 'PdfSelectionPreview' })
+    preview.vm.$emit('update:threshold', 205)
+    await flushPromises()
+    expect(preview.props('threshold')).toBe(205)
+    expect(getProjectSettings(7).binarizationThreshold).toBe(205)
+    expect(wrapper.getComponent({ name: 'OcrSettingsPanel' }).text()).not.toContain('Binarization Threshold')
+    await button('Submit and Process').trigger('click')
+    await flushPromises()
+    const start = backendFetch.mock.calls.find(([path, init]) => path === '/ocr/projects/7/jobs' && init?.method === 'POST')
+    expect(JSON.parse(start[1].body).config.binarization_threshold).toBe(205)
+    expect(wrapper.get('#project-settings-panel').isVisible()).toBe(true)
+  })
 
   it('submits the selected file, shows progress and enables navigation to review on completion', async () => {
     const submit = button('Submit and Process')

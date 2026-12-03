@@ -135,6 +135,16 @@ def test_start_job_upload_validation_errors(ocr_api_client):
     assert mismatch.status_code == 400
 
 
+def test_job_api_rejects_invalid_mask_geometry(ocr_api_client):
+    response = ocr_api_client.post("/ocr/projects/1/jobs", json={
+        "upload_id": "unused", "config": {"page_masks": {"default_mask": {
+            "exclude": [{"x0": .8, "y0": 0, "x1": .2, "y1": 1}],
+        }}},
+    })
+    assert response.status_code == 422
+    assert ocr_jobs.runtime_gate.snapshot()["runtime_state"] == "idle"
+
+
 def test_failed_thread_start_releases_runtime(ocr_api_client, monkeypatch):
     class FailingThread:
         def __init__(self, *args, **kwargs):

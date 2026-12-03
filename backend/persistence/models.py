@@ -59,6 +59,7 @@ class Line(Base):
     char_confidence = Column(String)
     char_positions = Column(String)
     line_order = Column(Integer)
+    text_region = Column(Integer)
     polygon_points = Column(String)
 
     # Relationship

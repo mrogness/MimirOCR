@@ -2,9 +2,14 @@
 /**
  * @file Display a PDF page preview using the selected black-and-white threshold.
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRef, useId, watch } from 'vue'
 
+import PreviewControls from './PreviewControls.vue'
+import PreviewPageNavigation from './PreviewPageNavigation.vue'
+import PreviewZoomControls from './PreviewZoomControls.vue'
 import { usePdfBinarizationPreview } from '../composables/usePdfBinarizationPreview'
+import { useOcrMaskEditor } from '../composables/useOcrMaskEditor'
+import { emptyOcrMasks } from '../ocrMasks'
 import { useImageViewport } from '../../../shared/composables/useImageViewport'
 
 const props = defineProps({
@@ -16,15 +21,19 @@ const props = defineProps({
   threshold: { type: [String, Number], default: 170 },
   /** Human-readable source PDF filename shown above the preview. */
   displayName: { type: String, default: '' },
+  /** Project-wide mask and one-based page overrides. */
+  pageMasks: { type: Object, default: emptyOcrMasks },
+  /** Prevent changes while submitting or running OCR. */
+  masksDisabled: { type: Boolean, default: false },
 })
 
+const emit = defineEmits(['update:pageMasks', 'update:threshold'])
 const currentPageNumber = ref(1)
 const pageInputValue = ref('1')
 
 const {
   pageCount,
   previewImageUrl,
-  previewAspectRatio,
   isLoadingDocument,
   isRenderingPage,
   isApplyingThreshold,
@@ -58,6 +67,39 @@ const hasPdfUrl = computed(() => Boolean(String(props.pdfUrl || '').trim()))
 const isReadyToShowImage = computed(
   () => hasPdfUrl.value && Boolean(previewImageUrl.value) && !errorMessage.value,
 )
+
+const maskEditingDisabled = computed(() => props.masksDisabled || !isReadyToShowImage.value
+  || isLoadingDocument.value || isRenderingPage.value)
+const {
+  scope: maskScope, tool: maskTool, selection: maskSelection, currentMask,
+  selectedRectangle, hasPageOverride, resetScope, inheritSharedMask,
+  recording, recordedOrder, canFinishRecording, startRecording, finishRecording,
+  cancelRecording, undoRecordedRegion, activateRegion, regionNumber,
+  removeSelected, cancel: cancelMaskGesture, pointerDown, pointerMove, pointerUp,
+} = useOcrMaskEditor({
+  masks: toRef(props, 'pageMasks'), pageNumber: currentPageNumber,
+  disabled: maskEditingDisabled, update: (value) => emit('update:pageMasks', value),
+})
+const maskHandles = computed(() => {
+  const r = selectedRectangle.value
+  if (!r || recording.value || maskTool.value !== 'select') return []
+  return [
+    { corner: 'nw', x: r.x0, y: r.y0 }, { corner: 'ne', x: r.x1, y: r.y0 },
+    { corner: 'sw', x: r.x0, y: r.y1 }, { corner: 'se', x: r.x1, y: r.y1 },
+  ]
+})
+
+const inclusionMaskId = useId()
+const regionCanvas = ref(null)
+function startReadingOrder() {
+  startRecording()
+  if (recording.value) nextTick(() => regionCanvas.value?.focus({ preventScroll: true }))
+}
+function regionBadgeTransform(rect) {
+  const x = Math.max(0, Math.min(rect.x0 + 4 / imageDisplayWidth.value, 1 - 28 / imageDisplayWidth.value))
+  const y = Math.max(0, Math.min(rect.y0 + 4 / imageDisplayHeight.value, 1 - 24 / imageDisplayHeight.value))
+  return `translate(${x} ${y}) scale(${1 / imageDisplayWidth.value} ${1 / imageDisplayHeight.value})`
+}
 
 const canGoBackward = computed(() => pageCount.value > 0 && currentPageNumber.value > 1)
 const canGoForward = computed(
@@ -153,13 +195,6 @@ function goToLastPage() {
 }
 
 /**
- * Store the page-input text without navigating until the value is committed.
- */
-function onPageInput(event) {
-  pageInputValue.value = event.target.value
-}
-
-/**
  * Apply a valid numeric page input or restore the current page number when input is invalid.
  */
 function commitPageInput() {
@@ -200,8 +235,14 @@ watch(pageCount, (nextTotal) => {
   pageInputValue.value = String(currentPageNumber.value)
 })
 
-watch(overlayPanelRef, () => {
-  attachViewportResizeObserver()
+let viewportObserver = null
+watch(overlayPanelRef, (panel) => {
+  viewportObserver?.disconnect()
+  viewportObserver = null
+  if (panel && typeof ResizeObserver !== 'undefined') {
+    viewportObserver = new ResizeObserver(() => onWindowResize())
+    viewportObserver.observe(panel)
+  }
 })
 
 onMounted(() => {
@@ -210,117 +251,133 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  viewportObserver?.disconnect()
   window.removeEventListener('resize', onWindowResize)
 })
 </script>
 
 <template>
-  <div class="flex h-full min-h-0 min-w-0 flex-col gap-2 overflow-hidden">
-
-    <div class="max-w-full overflow-x-auto rounded border border-brand-300 bg-brand-50 p-2 shadow-sm">
-      <div class="flex min-w-max flex-wrap items-center gap-2">
-        <button
-          class="shrink-0 rounded border border-brand-400 bg-white px-2 py-1 text-xs text-brand-900 shadow-sm hover:bg-brand-100 focus:outline-none focus:ring-2 focus:ring-brand-500 disabled:cursor-not-allowed disabled:opacity-50"
-          :disabled="!canGoBackward"
-          @click="goToFirstPage"
-        >
-          ⏮
-        </button>
-        <button
-          class="shrink-0 rounded border border-brand-400 bg-white px-2 py-1 text-xs text-brand-900 shadow-sm hover:bg-brand-100 focus:outline-none focus:ring-2 focus:ring-brand-500 disabled:cursor-not-allowed disabled:opacity-50"
-          :disabled="!canGoBackward"
-          @click="goToPreviousPage"
-        >
-          ◀
-        </button>
-        <div class="shrink-0 flex items-center gap-1 rounded border border-brand-300 bg-white px-2 py-1 shadow-sm">
-          <input
-            :value="pageInputValue"
-            type="text"
-            inputmode="numeric"
-            class="w-12 rounded border border-brand-300 bg-white px-1.5 py-0.5 text-xs text-brand-900 focus:outline-none focus:ring-2 focus:ring-brand-500"
-            @input="onPageInput"
-            @keydown.enter.prevent="commitPageInput"
-            @blur="commitPageInput"
-          />
-          <span class="text-xs text-brand-700">/ {{ Math.max(0, pageCount) }}</span>
-        </div>
-        <button
-          class="shrink-0 rounded border border-brand-400 bg-white px-2 py-1 text-xs text-brand-900 shadow-sm hover:bg-brand-100 focus:outline-none focus:ring-2 focus:ring-brand-500 disabled:cursor-not-allowed disabled:opacity-50"
-          :disabled="!canGoForward"
-          @click="goToNextPage"
-        >
-          ▶
-        </button>
-        <button
-          class="shrink-0 rounded border border-brand-400 bg-white px-2 py-1 text-xs text-brand-900 shadow-sm hover:bg-brand-100 focus:outline-none focus:ring-2 focus:ring-brand-500 disabled:cursor-not-allowed disabled:opacity-50"
-          :disabled="!canGoForward"
-          @click="goToLastPage"
-        >
-          ⏭
-        </button>
-
-        <div class="mx-1 hidden h-5 w-px shrink-0 bg-brand-300 sm:block"></div>
-
-        <button class="shrink-0 rounded border border-brand-400 bg-white px-2 py-1 text-xs text-brand-900 shadow-sm hover:bg-brand-100 focus:outline-none focus:ring-2 focus:ring-brand-500" @click="zoomOut">-</button>
-        <input
-          type="range"
-          min="0.1"
-          max="3"
-          step="0.05"
-          class="h-2 w-36 shrink-0 cursor-pointer accent-brand-700"
-          :value="zoomLevel"
-          @input="onZoomSliderInput"
-        />
-        <button class="shrink-0 rounded border border-brand-400 bg-white px-2 py-1 text-xs text-brand-900 shadow-sm hover:bg-brand-100 focus:outline-none focus:ring-2 focus:ring-brand-500" @click="zoomIn">+</button>
-        <span class="shrink-0 text-xs text-brand-700">{{ Math.round(zoomLevel * 100) }}%</span>
-        <button
-          class="shrink-0 rounded border border-brand-400 bg-brand-700 px-2 py-1 text-xs text-white shadow-sm hover:bg-brand-800 focus:outline-none focus:ring-2 focus:ring-brand-500"
-          @click="fitPageToViewportHeight"
-        >
-          Fit Height
-        </button>
+  <div class="preview-container flex h-full min-h-0 min-w-0 flex-col overflow-hidden" @keydown.esc.prevent="cancelMaskGesture">
+    <header class="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-brand-200 bg-white px-4 py-3">
+      <div class="min-w-0 flex-1">
+        <h2 class="text-lg font-semibold text-brand-900">PDF preview</h2>
+        <p class="mt-1 truncate text-sm text-brand-500" :title="displayName">{{ displayName }}</p>
       </div>
-    </div>
-
-    <div class="min-h-0 min-w-0 flex-1 overflow-hidden rounded border border-brand-200 bg-brand-100 p-2">
-      <div
-        :ref="setOverlayPanelRef"
-        class="relative h-full min-h-0 min-w-0 overflow-auto rounded border border-brand-200 bg-white"
-        @wheel="onOverlayWheel"
-      >
+      <div class="ml-auto flex max-w-full flex-wrap items-center justify-end gap-4">
+        <PreviewPageNavigation v-model:page-input-value="pageInputValue" :page-count="pageCount"
+          :can-go-backward="canGoBackward" :can-go-forward="canGoForward"
+          @first-page="goToFirstPage" @previous-page="goToPreviousPage" @next-page="goToNextPage" @last-page="goToLastPage"
+          @commit-page="commitPageInput" />
+        <PreviewZoomControls :zoom-level="zoomLevel" @zoom-out="zoomOut" @zoom-in="zoomIn"
+          @zoom-input="onZoomSliderInput" @fit-height="fitPageToViewportHeight" />
+      </div>
+    </header>
+    <div class="preview-workspace min-h-0 flex-1">
+      <div class="min-h-0 min-w-0 overflow-hidden bg-brand-100 p-3">
         <div
-          v-if="errorMessage"
-          class="flex h-full w-full items-center justify-center px-3 text-center text-xs text-red-700"
+          :ref="setOverlayPanelRef"
+          class="relative h-full min-h-0 min-w-0 overflow-auto rounded border border-brand-200 bg-white"
+          @wheel="onOverlayWheel"
         >
-          {{ errorMessage }}
-        </div>
+          <div
+            v-if="errorMessage"
+            class="flex h-full w-full items-center justify-center px-3 text-center text-xs text-red-700"
+          >
+            {{ errorMessage }}
+          </div>
 
-        <div
-          v-else-if="isLoadingDocument || isRenderingPage"
-          class="flex h-full w-full items-center justify-center px-3 text-center text-xs text-brand-600"
-        >
-          {{ isLoadingDocument ? 'Loading PDF...' : 'Rendering page preview...' }}
-        </div>
+          <div
+            v-else-if="isLoadingDocument || isRenderingPage"
+            class="flex h-full w-full items-center justify-center px-3 text-center text-xs text-brand-600"
+          >
+            {{ isLoadingDocument ? 'Loading PDF...' : 'Rendering page preview...' }}
+          </div>
 
-        <img
-          v-if="isReadyToShowImage"
-          :ref="setImageRef"
-          :src="previewImageUrl"
-          alt="Binarized page preview"
-          class="block h-auto max-w-none"
-          :style="{ width: `${imageDisplayWidth}px`, height: `${imageDisplayHeight}px` }"
-          draggable="false"
-          @load="onPageImageLoad"
-        />
+          <div v-if="isReadyToShowImage" class="relative"
+            :style="{ width: `${imageDisplayWidth}px`, height: `${imageDisplayHeight}px` }">
+            <img
+              :ref="setImageRef"
+              :src="previewImageUrl"
+              alt="Binarized page preview"
+              class="block h-auto max-w-none"
+              :style="{ width: `${imageDisplayWidth}px`, height: `${imageDisplayHeight}px` }"
+              draggable="false"
+              @load="onPageImageLoad"
+            />
+            <svg ref="regionCanvas" viewBox="0 0 1 1" preserveAspectRatio="none" tabindex="0" aria-label="OCR area editor"
+              class="absolute inset-0 h-full w-full touch-none outline-none focus:ring-2 focus:ring-brand-500"
+              :class="recording ? 'cursor-pointer' : maskTool === 'select' ? 'cursor-default' : 'cursor-crosshair'"
+              @pointerdown="pointerDown($event)" @pointermove="pointerMove" @pointerup="pointerUp"
+              @pointercancel="cancelMaskGesture" @lostpointercapture="cancelMaskGesture"
+              @keydown.delete.prevent="removeSelected"
+              @keydown.backspace.prevent="removeSelected">
+              <defs>
+                <mask :id="inclusionMaskId" maskUnits="userSpaceOnUse" x="0" y="0" width="1" height="1">
+                  <rect x="0" y="0" width="1" height="1" fill="white" />
+                  <rect v-for="(rect, index) in currentMask.include" :key="index" :x="rect.x0" :y="rect.y0"
+                    :width="rect.x1 - rect.x0" :height="rect.y1 - rect.y0" fill="black" />
+                </mask>
+              </defs>
+              <rect v-if="currentMask.include.length" x="0" y="0" width="1" height="1"
+                fill="rgba(30,41,59,0.4)" :mask="`url(#${inclusionMaskId})`" pointer-events="none" />
+              <g v-for="(rect, index) in currentMask.include" :key="`region-${index}`">
+                <rect :x="rect.x0" :y="rect.y0" :width="rect.x1 - rect.x0" :height="rect.y1 - rect.y0"
+                  :fill="recording && regionNumber(index) ? 'rgba(37,99,235,0.15)' : 'transparent'"
+                  :stroke="recording ? '#2563eb' : '#059669'" stroke-width="2" vector-effect="non-scaling-stroke"
+                  :aria-label="`Select text region ${index + 1}`" role="button" tabindex="0"
+                  :data-text-region="index" @pointerdown.stop="pointerDown($event, 'include', index)"
+                  @keydown.enter.prevent="activateRegion(index)" @keydown.space.prevent="activateRegion(index)" />
+                <g v-if="regionNumber(index) !== null" :transform="regionBadgeTransform(rect)" pointer-events="none">
+                  <rect width="28" height="24" rx="4" fill="#1d4ed8" />
+                  <text x="14" y="16" text-anchor="middle" fill="white" font-size="12" font-weight="600">{{ regionNumber(index) }}</text>
+                </g>
+              </g>
+              <rect v-for="(rect, index) in currentMask.exclude" :key="index"
+                :x="rect.x0" :y="rect.y0" :width="rect.x1 - rect.x0" :height="rect.y1 - rect.y0"
+                :pointer-events="recording ? 'none' : 'auto'" fill="rgba(220,38,38,0.3)" stroke="#dc2626" stroke-width="2" vector-effect="non-scaling-stroke"
+                @pointerdown.stop="pointerDown($event, 'exclude', index)" />
+              <rect v-for="handle in maskHandles" :key="handle.corner"
+                :x="handle.x - 4 / imageDisplayWidth" :y="handle.y - 4 / imageDisplayHeight"
+                :width="8 / imageDisplayWidth" :height="8 / imageDisplayHeight"
+                fill="white" stroke="#0f172a" stroke-width="1" vector-effect="non-scaling-stroke"
+                @pointerdown.stop="pointerDown($event, maskSelection.kind, maskSelection.index, handle.corner)" />
+            </svg>
+          </div>
 
-        <div
-          v-if="isApplyingThreshold && isReadyToShowImage"
-          class="pointer-events-none absolute right-2 top-2 rounded bg-brand-900/85 px-2 py-1 text-[11px] text-white"
-        >
-          Applying threshold...
+          <div
+            v-if="isApplyingThreshold && isReadyToShowImage"
+            class="pointer-events-none absolute right-2 top-2 rounded bg-brand-900/85 px-2 py-1 text-[11px] text-white"
+          >
+            Applying threshold...
+          </div>
         </div>
       </div>
+      <PreviewControls class="preview-tools"
+        :page-number="currentPageNumber" :threshold="threshold" :threshold-disabled="masksDisabled || recording"
+        :mask-editing-disabled="maskEditingDisabled" v-model:mask-scope="maskScope" v-model:mask-tool="maskTool"
+        :has-selection="Boolean(maskSelection)" :has-page-override="hasPageOverride"
+        @update:threshold="emit('update:threshold', $event)"
+        :region-count="currentMask.include.length" :recording="recording" :recorded-order="recordedOrder" :can-finish-recording="canFinishRecording"
+        @start-recording="startReadingOrder" @finish-recording="finishRecording" @cancel-recording="cancelRecording"
+        @undo-recorded-region="undoRecordedRegion" @activate-region="activateRegion"
+        @remove-selected="removeSelected" @reset-scope="resetScope" @inherit-shared="inheritSharedMask" />
     </div>
   </div>
 </template>
+
+<style scoped>
+.preview-container { container: pdf-preview / inline-size; }
+.preview-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 17rem;
+  min-height: 0;
+}
+.preview-tools { min-height: 0; overflow-y: auto; overscroll-behavior: contain; border-left: 1px solid var(--app-brand-200); }
+@container pdf-preview (max-width: 44rem) {
+  .preview-workspace {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) minmax(0, min(16rem, 45%));
+  }
+  .preview-tools { border-left: 0; border-top: 1px solid var(--app-brand-200); }
+}
+</style>

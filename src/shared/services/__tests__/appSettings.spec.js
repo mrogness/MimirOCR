@@ -1,6 +1,15 @@
 import { applyBrandTheme, getProjectSettings, getSavedBrandTheme, saveBrandTheme, saveProjectSettings } from '../appSettings'
+import { ref } from 'vue'
+import { useProjectSpreadMode } from '../appSettings'
 
 describe('persisted application settings', () => {
+  it('refreshes layout readers when another app window changes the project setting', () => {
+    const mode = useProjectSpreadMode(ref(7))
+    expect(mode.value).toBe('split-spread')
+    localStorage.setItem('mimir.projectSettings.7', JSON.stringify({ spreadMode: 'single' }))
+    window.dispatchEvent(new StorageEvent('storage', { key: 'mimir.projectSettings.7' }))
+    expect(mode.value).toBe('single')
+  })
   it('normalizes and applies a theme', () => {
     expect(saveBrandTheme(' TEAL ')).toBe('teal')
     expect(getSavedBrandTheme()).toBe('teal')
@@ -13,6 +22,7 @@ describe('persisted application settings', () => {
     expect(getProjectSettings(1)).toEqual({
       dpi: 300, binarizationThreshold: 170, spreadMode: 'split-spread',
       strictTopToBottom: false, ijDisambiguation: true,
+      pageMasks: { default_mask: { include: [], exclude: [] }, pages: {} }, maskSource: '',
     })
   })
 
@@ -30,5 +40,19 @@ describe('persisted application settings', () => {
     saveProjectSettings(null, { dpi: 600 })
     saveProjectSettings(-1, { dpi: 600 })
     expect(localStorage.length).toBe(count)
+  })
+
+  it('persists independent masks by project and rejects corrupt saved geometry', () => {
+    const masks = { default_mask: { include: [], exclude: [{ x0: 0, y0: 0, x1: 1, y1: .1 }] },
+      pages: { 2: { include: [], exclude: [] } } }
+    saveProjectSettings(1, { pageMasks: masks, maskSource: 'book.pdf' })
+    expect(getProjectSettings(1).pageMasks).toEqual(masks)
+    expect(getProjectSettings(1).maskSource).toBe('book.pdf')
+    expect(getProjectSettings(2).pageMasks.default_mask.exclude).toEqual([])
+    const loaded = getProjectSettings(1)
+    loaded.pageMasks.default_mask.exclude[0].y1 = .5
+    expect(getProjectSettings(1).pageMasks.default_mask.exclude[0].y1).toBe(.1)
+    saveProjectSettings(1, { pageMasks: { default_mask: { include: [{ x0: 1, x1: 0 }], exclude: [null] }, pages: { '-1': {} } } })
+    expect(getProjectSettings(1).pageMasks).toEqual({ default_mask: { include: [], exclude: [] }, pages: {} })
   })
 })

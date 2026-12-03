@@ -29,6 +29,7 @@ def _line_to_read_payload(line) -> ProjectLineRead:
         id=line.id,
         page_id=line.page_id,
         line_order=line.line_order,
+        text_region=line.text_region,
         img_path=line.img_path,
         bounding_box=bbox,
         polygon_points=polygon_points,

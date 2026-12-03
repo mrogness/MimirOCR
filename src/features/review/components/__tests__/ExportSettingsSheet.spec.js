@@ -1,6 +1,9 @@
 import { mount } from '@vue/test-utils'
 import { afterEach, vi } from 'vitest'
 import ExportSettingsSheet from '../ExportSettingsSheet.vue'
+import { ref } from 'vue'
+import { useExportPdf } from '../../composables/useExportPdf'
+import { getProjectSettings } from '../../../../shared/services/appSettings'
 
 function mountSheet(overrides = {}) {
   return mount(ExportSettingsSheet, { attachTo: document.body, props: {
@@ -13,6 +16,18 @@ function mountSheet(overrides = {}) {
 afterEach(() => { document.body.innerHTML = '' })
 
 describe('export settings dialog', () => {
+  it('offers the shared one-page or spread choice and persists edits', async () => {
+    const api = useExportPdf({ projectId: ref(7), backendFetch: vi.fn() })
+    const wrapper = mountSheet({ settings: api.exportSettings.value })
+    const select = document.querySelector('[role="dialog"] select')
+    expect(select.value).toBe('split-spread')
+    select.value = 'single'
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+    await wrapper.vm.$nextTick()
+    expect(getProjectSettings(7).spreadMode).toBe('single')
+    expect(api.exportSettings.value.spread_mode).toBe('single')
+  })
+
   it('updates layout settings and shows the applicable options', async () => {
     const wrapper = mountSheet()
     const dialog = document.querySelector('[role="dialog"]')
