@@ -32,6 +32,7 @@ def export(project: Project, config: ProjectConfig) -> Project:
             "source_path": project.source_path,
             "exported_at": datetime.utcnow().isoformat() + "Z",
             "page_count": len(ordered_pages),
+            "page_masks": config.ingestion.page_masks.model_dump(mode="json"),
         },
         "pages": [_page_payload(page) for page in ordered_pages],
     }
