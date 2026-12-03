@@ -49,6 +49,7 @@ class ProjectLineRead(BaseModel):
     id: int
     page_id: int | None = None
     line_order: int | None = None
+    text_region: int | None = Field(default=None, ge=1)
     img_path: str | None = None
     bounding_box: dict[str, int] | None = None
     polygon_points: list[list[float]] | None = None
@@ -84,6 +85,7 @@ class DeletedLineSnapshot(BaseModel):
     id: int
     page_id: int
     line_order: int | None = None
+    text_region: int | None = Field(default=None, ge=1)
     img_path: str | None = None
     bounding_box: dict[str, Any] | None = None
     polygon_points: list[list[float]] | None = None

@@ -62,13 +62,11 @@ describe('project upload and OCR workflow', () => {
   })
   afterEach(() => { wrapper.unmount(); vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals() })
 
-  it('collapses setup after selection and reopens without replacing the preview', async () => {
+  it('keeps setup open after selection and lets the user collapse it without replacing the preview', async () => {
     const settings = wrapper.get('#project-settings-panel')
     const preview = wrapper.getComponent({ name: 'PdfSelectionPreview' }).element
-    expect(settings.isVisible()).toBe(false)
-    expect(wrapper.get('[aria-label="Expand project settings"]').attributes('aria-expanded')).toBe('false')
-    await wrapper.get('[aria-label="Expand project settings"]').trigger('click')
     expect(settings.isVisible()).toBe(true)
+    expect(wrapper.get('[aria-label="Collapse project settings"]').attributes('aria-expanded')).toBe('true')
     await wrapper.getComponent({ name: 'OcrSettingsPanel' }).find('input[type="number"]').setValue('400')
     await settings.trigger('keydown', { key: 'Escape' })
     expect(settings.isVisible()).toBe(false)
@@ -79,7 +77,6 @@ describe('project upload and OCR workflow', () => {
 
   it('synchronizes source page layout between project controls and export state', async () => {
     const exportApi = useExportPdf({ projectId: ref(7), backendFetch })
-    await wrapper.get('[aria-label="Expand project settings"]').trigger('click')
     const sourceLayout = wrapper.get('select')
     await sourceLayout.setValue('single')
     expect(exportApi.exportSettings.value.spread_mode).toBe('single')
@@ -87,7 +84,21 @@ describe('project upload and OCR workflow', () => {
     exportApi.exportSettings.value.spread_mode = 'split-spread'
     await flushPromises()
     expect(sourceLayout.element.value).toBe('split-spread')
-    expect(wrapper.getComponent({ name: 'PdfSelectionPreview' }).props('spreadMode')).toBe('split-spread')
+    expect(wrapper.getComponent({ name: 'OcrSettingsPanel' }).props('spreadMode')).toBe('split-spread')
+  })
+
+  it('persists the preview threshold and sends it to the OCR job', async () => {
+    const preview = wrapper.getComponent({ name: 'PdfSelectionPreview' })
+    preview.vm.$emit('update:threshold', 205)
+    await flushPromises()
+    expect(preview.props('threshold')).toBe(205)
+    expect(getProjectSettings(7).binarizationThreshold).toBe(205)
+    expect(wrapper.getComponent({ name: 'OcrSettingsPanel' }).text()).not.toContain('Binarization Threshold')
+    await button('Submit and Process').trigger('click')
+    await flushPromises()
+    const start = backendFetch.mock.calls.find(([path, init]) => path === '/ocr/projects/7/jobs' && init?.method === 'POST')
+    expect(JSON.parse(start[1].body).config.binarization_threshold).toBe(205)
+    expect(wrapper.get('#project-settings-panel').isVisible()).toBe(true)
   })
 
   it('submits the selected file, shows progress and enables navigation to review on completion', async () => {

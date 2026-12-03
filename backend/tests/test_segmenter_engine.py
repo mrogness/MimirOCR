@@ -242,3 +242,58 @@ def test_fully_excluded_page_skips_inference(kraken_api, tmp_path):
     model = SimpleNamespace(predict=lambda **_: pytest.fail("must not infer"))
     page = Page(id="empty", page_number=0, image_path=str(source))
     assert engine.segment(page, config, model).lines == []
+
+
+@pytest.mark.parametrize("layout", ["source-lines", "reading"])
+@pytest.mark.parametrize("spread", ["single", "split-spread"])
+def test_explicit_regions_keep_order_geometry_and_pdf_order(
+    kraken_api, tmp_path, line_client, layout, spread,
+):
+    import fitz
+    from backend.api.schemas import ExportPdfRequest
+    from backend.domain.ocr_masks import OcrMasks
+    from backend.exporting.pdf import build_pdf
+    from backend.persistence import repository
+    from backend.persistence.models import Project as DbProject
+
+    source = tmp_path / "newspaper.png"
+    Image.new("RGB", (200, 100), "black").save(source)
+    config = ProjectConfig(temp_dir=str(tmp_path / "crops"))
+    config.ingestion.page_masks = OcrMasks.model_validate({"default_mask": {"include": [
+        {"x0": .6, "y0": .2, "x1": 1, "y1": 1},
+        {"x0": 0, "y0": 0, "x1": .4, "y1": .8},
+    ]}})
+    seen = []
+
+    def predict(*, im, config):
+        seen.append(im.size)
+        return Segmentation(lines=[line("bottom", 10, 40), line("top", 10, 10)], line_orders=[[1, 0]])
+
+    def extract_polygons(im, bounds):
+        for item in bounds.lines:
+            yield im.crop((10, item.boundary[0][1], 30, item.boundary[0][1] + 10)), item
+
+    kraken_api["kraken.lib.segmentation"].extract_polygons = extract_polygons
+    page = Page(id="ordered", page_number=0, image_path=str(source), width=200, height=100)
+    result = engine.segment(page, config, SimpleNamespace(predict=predict))
+    assert seen == [(80, 80), (80, 80)]
+    assert [item.baseline_info["text_region"] for item in result.lines] == [1, 1, 2, 2]
+    assert [item.baseline_info["source_order"] for item in result.lines] == [1, 2, 3, 4]
+    assert [item.bbox["x_min"] for item in result.lines] == [130, 130, 10, 10]
+    assert [item.bbox["y_min"] for item in result.lines] == [30, 60, 10, 40]
+    assert result.lines[0].baseline_info["baseline"] == [(130, 38), (150, 38)]
+    expected = ["RightFirst", "RightSecond", "LeftFirst", "LeftSecond"]
+    for item, text in zip(result.lines, expected):
+        item.ocr_text = text
+    assert result.text == "\n".join(expected)
+
+    _, sessions = line_client
+    with sessions() as db:
+        project = db.get(DbProject, 1)
+        repository.replace_project_pages_and_lines(db, project, [result])
+        pages = repository.list_project_pages(db, 1)
+        assert [row.text_region for row in sorted(pages[0].lines, key=lambda row: row.line_order)] == [1, 1, 2, 2]
+        artifact = build_pdf("Newspaper", pages, ExportPdfRequest(layout_mode=layout, spread_mode=spread))
+        with fitz.open(stream=artifact.buffer.getvalue(), filetype="pdf") as document:
+            text = " ".join(page.get_text() for page in document)
+            assert [text.index(word) for word in expected] == sorted(text.index(word) for word in expected)

@@ -87,6 +87,7 @@ def _line_payload(line) -> dict:
     """
     return {
         "id": line.id,
+        "text_region": line.baseline_info.get("text_region") if line.baseline_info else None,
         "bbox": [line.bbox['x_min'], line.bbox['y_min'], line.bbox['x_max'], line.bbox['y_max']],
         "image_path": line.image_path,
         "ocr_text": line.ocr_text,
