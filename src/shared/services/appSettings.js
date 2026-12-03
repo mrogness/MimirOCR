@@ -1,6 +1,8 @@
 /**
  * @file Persist application and project settings and apply frontend theme preferences.
  */
+import { emptyOcrMasks, normalizeOcrMasks } from '../../features/projects/ocrMasks'
+
 const BRAND_THEME_KEY = 'mimir.ui.brandTheme'
 const PROJECT_SETTINGS_PREFIX = 'mimir.projectSettings.'
 
@@ -104,6 +106,8 @@ function defaultProjectSettings() {
     spreadMode: 'split-spread',
     strictTopToBottom: false,
     ijDisambiguation: true,
+    pageMasks: emptyOcrMasks(),
+    maskSource: '',
   }
 }
 
@@ -133,6 +137,8 @@ export function getProjectSettings(projectId) {
       spreadMode: parsed.spreadMode === 'single' ? 'single' : 'split-spread',
       strictTopToBottom: parsed.strictTopToBottom === true,
       ijDisambiguation: parsed.ijDisambiguation !== false,
+      pageMasks: normalizeOcrMasks(parsed.pageMasks),
+      maskSource: typeof parsed.maskSource === 'string' ? parsed.maskSource : '',
     }
   } catch (_error) {
     return defaults
@@ -158,6 +164,8 @@ export function saveProjectSettings(projectId, nextSettings) {
   safe.spreadMode = safe.spreadMode === 'single' ? 'single' : 'split-spread'
   safe.strictTopToBottom = safe.strictTopToBottom === true
   safe.ijDisambiguation = safe.ijDisambiguation !== false
+  safe.pageMasks = normalizeOcrMasks(safe.pageMasks)
+  safe.maskSource = typeof safe.maskSource === 'string' ? safe.maskSource : ''
   if (key) localStorage.setItem(key, JSON.stringify(safe))
   return safe
 }
