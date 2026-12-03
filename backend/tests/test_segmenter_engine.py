@@ -194,3 +194,51 @@ def test_empty_page_and_wrong_payload_are_distinguished(kraken_api, tmp_path):
     assert result.metadata["segmentation"]["line_count"] == 0
     with pytest.raises(TypeError, match="Kraken 7 must return Segmentation"):
         engine.segment(page, config, SimpleNamespace(predict=lambda **_: {"lines": []}))
+
+
+def test_masked_pixels_are_used_for_both_detection_and_recognition_crops(kraken_api, tmp_path):
+    from backend.domain.ocr_masks import OcrMasks
+
+    source = tmp_path / "masked.png"
+    Image.new("RGB", (100, 100), "black").save(source)
+    config = ProjectConfig(temp_dir=str(tmp_path / "crops"))
+    config.ingestion.page_masks = OcrMasks.model_validate({"default_mask": {
+        "exclude": [{"x0": 0, "y0": 0, "x1": .5, "y1": 1}],
+    }})
+    seen = []
+
+    def predict(*, im, config):
+        seen.append(im)
+        assert im.getpixel((10, 10)) == (255, 255, 255)
+        assert im.getpixel((70, 10)) == (0, 0, 0)
+        return Segmentation(lines=[line("crossing-mask", 10, 10)])
+
+    def extract_polygons(im, bounds):
+        assert im.getpixel((10, 10)) == 0  # inverted white mask
+        assert im.getpixel((70, 10)) == 255
+        yield im.crop((0, 0, 100, 20)), bounds.lines[0]
+
+    kraken_api["kraken.lib.segmentation"].extract_polygons = extract_polygons
+    page = Page(id="masked", page_number=0, image_path=str(source), width=100, height=100)
+    result = engine.segment(page, config, SimpleNamespace(predict=predict))
+    assert len(seen) == 1 and result.image_path == str(source)
+    with Image.open(result.lines[0].image_path) as crop:
+        assert crop.getpixel((10, 10)) == 255
+        assert crop.getpixel((70, 10)) == 0
+    with Image.open(source) as original:
+        assert original.getpixel((10, 10)) == (0, 0, 0)
+
+
+def test_fully_excluded_page_skips_inference(kraken_api, tmp_path):
+    from backend.domain.ocr_masks import OcrMasks
+
+    source = tmp_path / "excluded.png"
+    Image.new("RGB", (20, 20), "black").save(source)
+    config = ProjectConfig()
+    config.ingestion.page_masks = OcrMasks.model_validate({"default_mask": {
+        "exclude": [{"x0": 0, "y0": 0, "x1": 1, "y1": 1}],
+    }})
+    kraken_api["kraken.lib.segmentation"].extract_polygons = lambda *_: pytest.fail("must not extract")
+    model = SimpleNamespace(predict=lambda **_: pytest.fail("must not infer"))
+    page = Page(id="empty", page_number=0, image_path=str(source))
+    assert engine.segment(page, config, model).lines == []
