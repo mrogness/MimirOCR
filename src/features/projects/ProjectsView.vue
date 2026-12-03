@@ -75,12 +75,6 @@ function closeProjectSettings() {
   nextTick(() => settingsToggle.value?.focus())
 }
 
-// Open setup before a PDF is chosen, then give its preview the available space.
-watch(activePdfPreviewUrl, (url) => {
-  if (url) closeProjectSettings()
-  else settingsOpen.value = true
-})
-
 /**
  * Remove a supported upload UUID/project prefix from a filename while preserving ordinary
  * filenames.
@@ -254,12 +248,10 @@ onBeforeUnmount(() => {
                     :dpi-analysis="dpiAnalysis"
                     :dpi-analysis-error="dpiAnalysisError"
                     :dpi-input="dpiInput"
-                    :threshold-input="thresholdInput"
                     :spread-mode="spreadMode"
                     :strict-top-to-bottom="strictTopToBottom"
                     :ij-disambiguation="ijDisambiguation"
                     @update:dpi-input="dpiInput = $event"
-                    @update:threshold-input="thresholdInput = $event"
                     @update:spread-mode="spreadMode = $event"
                     @update:strict-top-to-bottom="strictTopToBottom = $event"
                     @update:ij-disambiguation="ijDisambiguation = $event"
@@ -278,8 +270,7 @@ onBeforeUnmount(() => {
                 :pdf-url="activePdfPreviewUrl"
                 v-model:page-masks="pageMasks"
                 :dpi="dpiInput"
-                :spread-mode="spreadMode"
-                :threshold="thresholdInput"
+                v-model:threshold="thresholdInput"
                 :display-name="activePdfDisplayName"
                 :source-pdf-preview-error="sourcePdfPreviewError"
                 :is-uploading="isUploading"

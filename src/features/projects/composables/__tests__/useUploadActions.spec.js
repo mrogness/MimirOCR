@@ -85,8 +85,8 @@ describe('useUploadActions', () => {
     })
 
     const harness = createUploadHarness({ backendFetch })
-    const masks = { default_mask: { include: null, exclude: [{ x0: 0, y0: 0, x1: 1, y1: .1 }] },
-      pages: { 2: { include: null, exclude: [] } } }
+    const masks = { default_mask: { include: [], exclude: [{ x0: 0, y0: 0, x1: 1, y1: .1 }] },
+      pages: { 2: { include: [], exclude: [] } } }
     harness.upload.pageMasks.value = masks
 
     await harness.upload.uploadPdfAndStartOcr()
@@ -107,7 +107,7 @@ describe('useUploadActions', () => {
     const file = () => new File(['pdf'], 'book.pdf', { type: 'application/pdf', lastModified: 123 })
     h.selectedPdf.value = file()
     await nextTick()
-    const masks = { default_mask: { include: { x0: .1, y0: .1, x1: .9, y1: .9 }, exclude: [] }, pages: {} }
+    const masks = { default_mask: { include: [{ x0: .1, y0: .1, x1: .9, y1: .9 }], exclude: [] }, pages: {} }
     h.upload.pageMasks.value = masks
     await nextTick()
     h.selectedPdf.value = file()
@@ -115,7 +115,7 @@ describe('useUploadActions', () => {
     expect(h.upload.pageMasks.value).toEqual(masks)
     h.selectedPdf.value = new File(['different'], 'other.pdf', { lastModified: 124 })
     await nextTick()
-    expect(h.upload.pageMasks.value).toEqual({ default_mask: { include: null, exclude: [] }, pages: {} })
+    expect(h.upload.pageMasks.value).toEqual({ default_mask: { include: [], exclude: [] }, pages: {} })
   })
 
   it('blocks upload when another OCR job is active', async () => {

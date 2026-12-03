@@ -164,6 +164,7 @@ def list_project_pages(project_id: int, db: Session = Depends(get_db)) -> Projec
                         id=line.id,
                         page_id=line.page_id,
                         line_order=line.line_order,
+                        text_region=line.text_region,
                         img_path=line.img_path,
                         bounding_box=json.loads(line.bounding_box) if line.bounding_box else None,
                         polygon_points=json.loads(line.polygon_points) if line.polygon_points else None,

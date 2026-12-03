@@ -1,4 +1,4 @@
-/** Rectangle creation, selection, moving, and corner resizing in page coordinates. */
+/** Edit explicit text regions, exclusions, and their recorded reading order. */
 import { computed, ref, watch } from 'vue'
 import { emptyPageMask, normalizeOcrMasks, normalizedPointer } from '../ocrMasks'
 
@@ -7,16 +7,19 @@ export function useOcrMaskEditor({ masks, pageNumber, disabled, update }) {
   const tool = ref('select')
   const selection = ref(null)
   const draft = ref(null)
+  const recording = ref(false)
+  const recordedOrder = ref([])
   let gesture = null
   const hasPageOverride = computed(() => Object.hasOwn(masks.value.pages, pageNumber.value))
   const currentMask = computed(() => draft.value || (
     scope.value === 'all' ? masks.value.default_mask
       : masks.value.pages[pageNumber.value] || masks.value.default_mask
   ))
-  const selectedRectangle = computed(() => selection.value?.kind === 'include'
-    ? currentMask.value.include : currentMask.value.exclude[selection.value?.index])
+  const selectedRectangle = computed(() => currentMask.value[selection.value?.kind]?.[selection.value?.index])
+  const canFinishRecording = computed(() => recording.value
+    && recordedOrder.value.length === currentMask.value.include.length)
 
-  /** Commit immutable masks; a page edit snapshots the whole effective mask. */
+  /** The inclusion array itself stores reading order, without fragile separate indices. */
   function commit(mask) {
     const next = normalizeOcrMasks(masks.value)
     if (scope.value === 'all') next.default_mask = mask
@@ -24,28 +27,38 @@ export function useOcrMaskEditor({ masks, pageNumber, disabled, update }) {
     update(next)
   }
 
-  function cancel() {
+  function cancelGesture() {
     gesture = null
     draft.value = null
+  }
+
+  function cancelRecording() {
+    recording.value = false
+    recordedOrder.value = []
+  }
+
+  function cancel() {
+    cancelGesture()
+    cancelRecording()
   }
 
   watch([scope, tool, pageNumber, disabled], () => {
     cancel()
     selection.value = null
-  })
+  }, { flush: 'sync' })
   watch(masks, () => {
     cancel()
     if (!selectedRectangle.value) selection.value = null
-  })
+  }, { flush: 'sync' })
 
   function resetScope() {
-    if (disabled.value) return
+    if (disabled.value || recording.value) return
     commit(emptyPageMask())
     selection.value = null
   }
 
   function inheritSharedMask() {
-    if (disabled.value) return
+    if (disabled.value || recording.value) return
     const next = normalizeOcrMasks(masks.value)
     delete next.pages[pageNumber.value]
     update(next)
@@ -53,17 +66,57 @@ export function useOcrMaskEditor({ masks, pageNumber, disabled, update }) {
   }
 
   function removeSelected() {
-    if (disabled.value || !selection.value) return
+    if (disabled.value || recording.value || !selection.value) return
     const mask = normalizeOcrMasks({ default_mask: currentMask.value }).default_mask
-    if (selection.value.kind === 'include') mask.include = null
-    else mask.exclude.splice(selection.value.index, 1)
+    mask[selection.value.kind].splice(selection.value.index, 1)
     commit(mask)
     selection.value = null
+  }
+
+  function startRecording() {
+    if (disabled.value || currentMask.value.include.length < 2) return
+    cancelGesture()
+    selection.value = null
+    recordedOrder.value = []
+    recording.value = true
+  }
+
+  function activateRegion(index) {
+    if (disabled.value || index < 0 || index >= currentMask.value.include.length) return
+    if (recording.value) {
+      if (!recordedOrder.value.includes(index)) recordedOrder.value = [...recordedOrder.value, index]
+    } else {
+      selection.value = { kind: 'include', index }
+    }
+  }
+
+  function undoRecordedRegion() {
+    if (!disabled.value && recording.value) recordedOrder.value = recordedOrder.value.slice(0, -1)
+  }
+
+  function finishRecording() {
+    if (disabled.value || !canFinishRecording.value) return
+    const mask = normalizeOcrMasks({ default_mask: currentMask.value }).default_mask
+    mask.include = recordedOrder.value.map(index => mask.include[index])
+    cancelRecording()
+    commit(mask)
+  }
+
+  function regionNumber(index) {
+    if (!recording.value) return index + 1
+    const position = recordedOrder.value.indexOf(index)
+    return position >= 0 ? position + 1 : null
   }
 
   function pointerDown(event, kind = null, index = null, corner = null) {
     if (disabled.value || event.button !== 0 || !event.isPrimary) return
     const svg = event.currentTarget.ownerSVGElement || event.currentTarget
+    if (recording.value) {
+      if (kind === 'include') activateRegion(index)
+      svg.focus?.({ preventScroll: true })
+      event.preventDefault()
+      return
+    }
     const bounds = svg.getBoundingClientRect()
     if (!bounds.width || !bounds.height) return
     const start = normalizedPointer(event, bounds)
@@ -75,12 +128,12 @@ export function useOcrMaskEditor({ masks, pageNumber, disabled, update }) {
       action = corner ? 'resize' : 'move'
     } else {
       kind = tool.value
-      if (kind === 'exclude' && mask.exclude.length >= 200) return
-      index = kind === 'exclude' ? mask.exclude.length : null
+      if (mask[kind].length >= 200) return
+      index = mask[kind].length
       selection.value = { kind, index }
       action = 'draw'
     }
-    const original = kind === 'include' ? mask.include : mask.exclude[index]
+    const original = mask[kind][index]
     gesture = { start, bounds, mask, kind, index, corner, original, action, pointerId: event.pointerId }
     svg.focus?.({ preventScroll: true })
     svg.setPointerCapture(event.pointerId)
@@ -106,9 +159,8 @@ export function useOcrMaskEditor({ masks, pageNumber, disabled, update }) {
       rect = { x0: Math.min(point.x, oppositeX), x1: Math.max(point.x, oppositeX),
         y0: Math.min(point.y, oppositeY), y1: Math.max(point.y, oppositeY) }
     }
-    const next = { include: mask.include && { ...mask.include }, exclude: mask.exclude.map(r => ({ ...r })) }
-    if (kind === 'include') next.include = rect
-    else next.exclude[index] = rect
+    const next = { include: mask.include.map(r => ({ ...r })), exclude: mask.exclude.map(r => ({ ...r })) }
+    next[kind][index] = rect
     draft.value = next
   }
 
@@ -116,23 +168,18 @@ export function useOcrMaskEditor({ masks, pageNumber, disabled, update }) {
     if (!gesture || gesture.pointerId !== event.pointerId) return
     const point = normalizedPointer(event, gesture.bounds)
     if (!draft.value && point.x === gesture.start.x && point.y === gesture.start.y) {
-      cancel()
+      cancelGesture()
       return
     }
     pointerMove(event)
     const rect = selectedRectangle.value
     const valid = rect && rect.x1 - rect.x0 > 0.002 && rect.y1 - rect.y0 > 0.002
     if (draft.value && valid) commit(draft.value)
-    cancel()
+    cancelGesture()
   }
 
-  /** The even-odd path shades the page outside the inclusion rectangle. */
-  const inclusionShade = computed(() => {
-    const r = currentMask.value.include
-    return r ? `M0 0H1V1H0Z M${r.x0} ${r.y0}H${r.x1}V${r.y1}H${r.x0}Z` : ''
-  })
-
   return { scope, tool, selection, currentMask, selectedRectangle, hasPageOverride,
-    inclusionShade, resetScope, inheritSharedMask, removeSelected, cancel,
-    pointerDown, pointerMove, pointerUp }
+    recording, recordedOrder, canFinishRecording, startRecording, finishRecording,
+    cancelRecording, undoRecordedRegion, activateRegion, regionNumber,
+    resetScope, inheritSharedMask, removeSelected, cancel, pointerDown, pointerMove, pointerUp }
 }

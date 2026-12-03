@@ -1,7 +1,7 @@
 """DPI-independent OCR areas in the displayed, rotated PDF page coordinate space."""
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class MaskRectangle(BaseModel):
@@ -22,11 +22,24 @@ class MaskRectangle(BaseModel):
 
 
 class PageMask(BaseModel):
-    """Keep the whole page or one rectangle, then subtract all exclusion rectangles."""
+    """Ordered explicit text regions, or the whole page; subtract exclusions last.
+
+    Inclusion array order is reading order. Empty inclusion means the whole page.
+    """
     model_config = ConfigDict(extra="forbid")
 
-    include: MaskRectangle | None = None
+    include: list[MaskRectangle] = Field(default_factory=list, max_length=200)
     exclude: list[MaskRectangle] = Field(default_factory=list, max_length=200)
+
+    @field_validator("include", mode="before")
+    @classmethod
+    def legacy_single_region(cls, value):
+        """Read earlier masks without losing their single inclusion rectangle."""
+        if value is None:
+            return []
+        if isinstance(value, (dict, MaskRectangle)):
+            return [value]
+        return value
 
 
 class OcrMasks(BaseModel):

@@ -2,9 +2,11 @@
 /**
  * @file Display a PDF page preview using the selected black-and-white threshold.
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRef, useId, watch } from 'vue'
 
 import PreviewControls from './PreviewControls.vue'
+import PreviewPageNavigation from './PreviewPageNavigation.vue'
+import PreviewZoomControls from './PreviewZoomControls.vue'
 import { usePdfBinarizationPreview } from '../composables/usePdfBinarizationPreview'
 import { useOcrMaskEditor } from '../composables/useOcrMaskEditor'
 import { emptyOcrMasks } from '../ocrMasks'
@@ -25,7 +27,7 @@ const props = defineProps({
   masksDisabled: { type: Boolean, default: false },
 })
 
-const emit = defineEmits(['update:pageMasks'])
+const emit = defineEmits(['update:pageMasks', 'update:threshold'])
 const currentPageNumber = ref(1)
 const pageInputValue = ref('1')
 
@@ -70,7 +72,9 @@ const maskEditingDisabled = computed(() => props.masksDisabled || !isReadyToShow
   || isLoadingDocument.value || isRenderingPage.value)
 const {
   scope: maskScope, tool: maskTool, selection: maskSelection, currentMask,
-  selectedRectangle, hasPageOverride, inclusionShade, resetScope, inheritSharedMask,
+  selectedRectangle, hasPageOverride, resetScope, inheritSharedMask,
+  recording, recordedOrder, canFinishRecording, startRecording, finishRecording,
+  cancelRecording, undoRecordedRegion, activateRegion, regionNumber,
   removeSelected, cancel: cancelMaskGesture, pointerDown, pointerMove, pointerUp,
 } = useOcrMaskEditor({
   masks: toRef(props, 'pageMasks'), pageNumber: currentPageNumber,
@@ -78,12 +82,24 @@ const {
 })
 const maskHandles = computed(() => {
   const r = selectedRectangle.value
-  if (!r || maskTool.value !== 'select') return []
+  if (!r || recording.value || maskTool.value !== 'select') return []
   return [
     { corner: 'nw', x: r.x0, y: r.y0 }, { corner: 'ne', x: r.x1, y: r.y0 },
     { corner: 'sw', x: r.x0, y: r.y1 }, { corner: 'se', x: r.x1, y: r.y1 },
   ]
 })
+
+const inclusionMaskId = useId()
+const regionCanvas = ref(null)
+function startReadingOrder() {
+  startRecording()
+  if (recording.value) nextTick(() => regionCanvas.value?.focus({ preventScroll: true }))
+}
+function regionBadgeTransform(rect) {
+  const x = Math.max(0, Math.min(rect.x0 + 4 / imageDisplayWidth.value, 1 - 28 / imageDisplayWidth.value))
+  const y = Math.max(0, Math.min(rect.y0 + 4 / imageDisplayHeight.value, 1 - 24 / imageDisplayHeight.value))
+  return `translate(${x} ${y}) scale(${1 / imageDisplayWidth.value} ${1 / imageDisplayHeight.value})`
+}
 
 const canGoBackward = computed(() => pageCount.value > 0 && currentPageNumber.value > 1)
 const canGoForward = computed(
@@ -241,8 +257,22 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="preview-container h-full min-h-0 min-w-0 overflow-hidden">
-    <div class="preview-workspace">
+  <div class="preview-container flex h-full min-h-0 min-w-0 flex-col overflow-hidden" @keydown.esc.prevent="cancelMaskGesture">
+    <header class="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-brand-200 bg-white px-4 py-3">
+      <div class="min-w-0 flex-1">
+        <h2 class="text-lg font-semibold text-brand-900">PDF preview</h2>
+        <p class="mt-1 truncate text-sm text-brand-500" :title="displayName">{{ displayName }}</p>
+      </div>
+      <div class="ml-auto flex max-w-full flex-wrap items-center justify-end gap-4">
+        <PreviewPageNavigation v-model:page-input-value="pageInputValue" :page-count="pageCount"
+          :can-go-backward="canGoBackward" :can-go-forward="canGoForward"
+          @first-page="goToFirstPage" @previous-page="goToPreviousPage" @next-page="goToNextPage" @last-page="goToLastPage"
+          @commit-page="commitPageInput" />
+        <PreviewZoomControls :zoom-level="zoomLevel" @zoom-out="zoomOut" @zoom-in="zoomIn"
+          @zoom-input="onZoomSliderInput" @fit-height="fitPageToViewportHeight" />
+      </div>
+    </header>
+    <div class="preview-workspace min-h-0 flex-1">
       <div class="min-h-0 min-w-0 overflow-hidden bg-brand-100 p-3">
         <div
           :ref="setOverlayPanelRef"
@@ -274,21 +304,37 @@ onBeforeUnmount(() => {
               draggable="false"
               @load="onPageImageLoad"
             />
-            <svg viewBox="0 0 1 1" preserveAspectRatio="none" tabindex="0" aria-label="OCR area editor"
+            <svg ref="regionCanvas" viewBox="0 0 1 1" preserveAspectRatio="none" tabindex="0" aria-label="OCR area editor"
               class="absolute inset-0 h-full w-full touch-none outline-none focus:ring-2 focus:ring-brand-500"
-              :class="maskTool === 'select' ? 'cursor-default' : 'cursor-crosshair'"
+              :class="recording ? 'cursor-pointer' : maskTool === 'select' ? 'cursor-default' : 'cursor-crosshair'"
               @pointerdown="pointerDown($event)" @pointermove="pointerMove" @pointerup="pointerUp"
               @pointercancel="cancelMaskGesture" @lostpointercapture="cancelMaskGesture"
-              @keydown.esc.prevent="cancelMaskGesture" @keydown.delete.prevent="removeSelected"
+              @keydown.delete.prevent="removeSelected"
               @keydown.backspace.prevent="removeSelected">
-              <path v-if="inclusionShade" :d="inclusionShade" fill-rule="evenodd" fill="rgba(30,41,59,0.4)" pointer-events="none" />
-              <rect v-if="currentMask.include" :x="currentMask.include.x0" :y="currentMask.include.y0"
-                :width="currentMask.include.x1 - currentMask.include.x0" :height="currentMask.include.y1 - currentMask.include.y0"
-                fill="transparent" stroke="#059669" stroke-width="2" vector-effect="non-scaling-stroke"
-                @pointerdown.stop="pointerDown($event, 'include')" />
+              <defs>
+                <mask :id="inclusionMaskId" maskUnits="userSpaceOnUse" x="0" y="0" width="1" height="1">
+                  <rect x="0" y="0" width="1" height="1" fill="white" />
+                  <rect v-for="(rect, index) in currentMask.include" :key="index" :x="rect.x0" :y="rect.y0"
+                    :width="rect.x1 - rect.x0" :height="rect.y1 - rect.y0" fill="black" />
+                </mask>
+              </defs>
+              <rect v-if="currentMask.include.length" x="0" y="0" width="1" height="1"
+                fill="rgba(30,41,59,0.4)" :mask="`url(#${inclusionMaskId})`" pointer-events="none" />
+              <g v-for="(rect, index) in currentMask.include" :key="`region-${index}`">
+                <rect :x="rect.x0" :y="rect.y0" :width="rect.x1 - rect.x0" :height="rect.y1 - rect.y0"
+                  :fill="recording && regionNumber(index) ? 'rgba(37,99,235,0.15)' : 'transparent'"
+                  :stroke="recording ? '#2563eb' : '#059669'" stroke-width="2" vector-effect="non-scaling-stroke"
+                  :aria-label="`Select text region ${index + 1}`" role="button" tabindex="0"
+                  :data-text-region="index" @pointerdown.stop="pointerDown($event, 'include', index)"
+                  @keydown.enter.prevent="activateRegion(index)" @keydown.space.prevent="activateRegion(index)" />
+                <g v-if="regionNumber(index) !== null" :transform="regionBadgeTransform(rect)" pointer-events="none">
+                  <rect width="28" height="24" rx="4" fill="#1d4ed8" />
+                  <text x="14" y="16" text-anchor="middle" fill="white" font-size="12" font-weight="600">{{ regionNumber(index) }}</text>
+                </g>
+              </g>
               <rect v-for="(rect, index) in currentMask.exclude" :key="index"
                 :x="rect.x0" :y="rect.y0" :width="rect.x1 - rect.x0" :height="rect.y1 - rect.y0"
-                fill="rgba(220,38,38,0.3)" stroke="#dc2626" stroke-width="2" vector-effect="non-scaling-stroke"
+                :pointer-events="recording ? 'none' : 'auto'" fill="rgba(220,38,38,0.3)" stroke="#dc2626" stroke-width="2" vector-effect="non-scaling-stroke"
                 @pointerdown.stop="pointerDown($event, 'exclude', index)" />
               <rect v-for="handle in maskHandles" :key="handle.corner"
                 :x="handle.x - 4 / imageDisplayWidth" :y="handle.y - 4 / imageDisplayHeight"
@@ -307,12 +353,13 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <PreviewControls class="preview-tools"
-        :page-number="currentPageNumber" v-model:page-input-value="pageInputValue" :page-count="pageCount"
-        :can-go-backward="canGoBackward" :can-go-forward="canGoForward" :zoom-level="zoomLevel"
+        :page-number="currentPageNumber" :threshold="threshold" :threshold-disabled="masksDisabled || recording"
         :mask-editing-disabled="maskEditingDisabled" v-model:mask-scope="maskScope" v-model:mask-tool="maskTool"
         :has-selection="Boolean(maskSelection)" :has-page-override="hasPageOverride"
-        @first-page="goToFirstPage" @previous-page="goToPreviousPage" @next-page="goToNextPage" @last-page="goToLastPage"
-        @commit-page="commitPageInput" @zoom-out="zoomOut" @zoom-in="zoomIn" @zoom-input="onZoomSliderInput" @fit-height="fitPageToViewportHeight"
+        @update:threshold="emit('update:threshold', $event)"
+        :region-count="currentMask.include.length" :recording="recording" :recorded-order="recordedOrder" :can-finish-recording="canFinishRecording"
+        @start-recording="startReadingOrder" @finish-recording="finishRecording" @cancel-recording="cancelRecording"
+        @undo-recorded-region="undoRecordedRegion" @activate-region="activateRegion"
         @remove-selected="removeSelected" @reset-scope="resetScope" @inherit-shared="inheritSharedMask" />
     </div>
   </div>
@@ -323,7 +370,6 @@ onBeforeUnmount(() => {
 .preview-workspace {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 17rem;
-  height: 100%;
   min-height: 0;
 }
 .preview-tools { min-height: 0; overflow-y: auto; overscroll-behavior: contain; border-left: 1px solid var(--app-brand-200); }

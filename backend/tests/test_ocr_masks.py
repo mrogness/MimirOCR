@@ -10,7 +10,7 @@ from backend.api.schemas import OcrJobStartRequest
 from backend.domain.ocr_masks import MaskRectangle, OcrMasks, PageMask
 from backend.domain.project import Project
 from backend.domain.project_config import ProjectConfig
-from backend.pipeline.masking import apply_ocr_mask
+from backend.pipeline.masking import apply_ocr_mask, iter_ocr_regions
 from backend.pipeline.prepare import prepare_pages
 from backend.workers.protocol import decode, encode
 
@@ -83,6 +83,30 @@ def test_no_mask_preserves_grayscale_mode_and_returns_independent_copy():
     assert result.mode == "L" and result.tobytes() == image.tobytes()
     result.putpixel((0, 0), 0)
     assert image.getpixel((0, 0)) == 42
+
+
+def test_legacy_single_region_is_migrated_to_an_ordered_list():
+    rect = {"x0": .1, "y0": .1, "x1": .9, "y1": .9}
+    assert PageMask.model_validate({"include": rect}).model_dump()["include"] == [rect]
+    assert PageMask.model_validate({"include": None}).include == []
+
+
+def test_multiple_regions_keep_their_union_and_do_not_restore_exclusions():
+    image = Image.new("RGB", (100, 100), "black")
+    mask = PageMask.model_validate({"include": [
+        {"x0": 0, "y0": 0, "x1": .6, "y1": 1},
+        {"x0": .4, "y0": 0, "x1": 1, "y1": .6},
+    ], "exclude": [{"x0": .45, "y0": 0, "x1": .55, "y1": 1}]})
+    merged = apply_ocr_mask(image, mask)
+    assert merged.getpixel((20, 80)) == (0, 0, 0)
+    assert merged.getpixel((80, 20)) == (0, 0, 0)
+    assert merged.getpixel((80, 80)) == (255, 255, 255)
+    assert merged.getpixel((50, 20)) == (255, 255, 255)
+    regions = list(iter_ocr_regions(image, mask))
+    assert [item[1:] for item in regions] == [(0, 0, 1), (40, 0, 2)]
+    assert regions[1][0].getpixel((5, 20)) == (255, 255, 255)  # overlap belongs to region 1
+    assert regions[1][0].getpixel((40, 20)) == (0, 0, 0)
+    assert image.getpixel((50, 20)) == (0, 0, 0)
 
 
 @pytest.mark.parametrize("dpi", [72, 144])

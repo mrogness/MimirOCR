@@ -9,6 +9,7 @@ import json
 import re
 from dataclasses import dataclass
 from io import BytesIO
+from itertools import groupby
 from statistics import median
 from typing import Iterable, List, Optional, Tuple
 from xml.sax.saxutils import escape
@@ -65,6 +66,7 @@ class LineLayout:
     y_min: float
     x_max: float
     y_max: float
+    text_region: int | None = None
 
 
 @dataclass
@@ -221,7 +223,8 @@ def _to_layout_lines(
             continue
 
         x_min, y_min, x_max, y_max = bbox
-        prepared.append(LineLayout(text=text, x_min=x_min, y_min=y_min, x_max=x_max, y_max=y_max))
+        prepared.append(LineLayout(text=text, x_min=x_min, y_min=y_min, x_max=x_max, y_max=y_max,
+                                   text_region=getattr(line, "text_region", None)))
 
     return prepared
 
@@ -314,6 +317,31 @@ def _build_virtual_pages(db_page, request: ExportPdfRequest, content_width_pt: f
         return [[]]
 
     width_px = float(db_page.width or 1)
+
+    if any(line.text_region is not None for line in lines):
+        # Explicit regions take precedence over positional sorting. A side change
+        # in a book spread starts a new virtual page, without changing region order.
+        pages: List[List[RenderLine]] = []
+        current: List[RenderLine] = []
+        previous_side = None
+        for _, group in groupby(lines, key=lambda line: line.text_region):
+            region_lines = list(group)
+            left = min(line.x_min for line in region_lines)
+            right = max(line.x_max for line in region_lines)
+            side = 0 if (left + right) / 2 < width_px / 2 else 1
+            if request.spread_mode == "split-spread" and current and side != previous_side:
+                pages.append(current)
+                current = []
+            if current:
+                current.append(RenderLine(text="", indent_pt=0, is_blank=True))
+            current.extend(_render_lines_for_region(
+                region_lines, region_start_x=left, region_width_px=max(1, right - left),
+                content_width_pt=content_width_pt, font_size=request.font_size,
+            ))
+            previous_side = side
+        if current:
+            pages.append(current)
+        return pages or [[]]
 
     if request.spread_mode == "single":
         single = sorted(lines, key=lambda l: (l.y_min, l.x_min))

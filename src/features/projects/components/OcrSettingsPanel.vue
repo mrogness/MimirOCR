@@ -14,8 +14,6 @@ defineProps({
   dpiAnalysisError: { type: String, default: '' },
   /** Current editable processing-DPI input, accepting string or numeric control values. */
   dpiInput: { type: [String, Number], default: '300' },
-  /** Current editable line-crop binarization threshold input. */
-  thresholdInput: { type: [String, Number], default: '170' },
   /** Whether a source scan is treated as a single page or split into left/right book-page regions. */
   spreadMode: { type: String, default: 'split-spread' },
   /** Whether to override learned reading order with the geometric region/line ordering option. */
@@ -27,8 +25,6 @@ defineProps({
 const emit = defineEmits([
   /** Emit the edited processing-DPI control value. */
   'update:dpi-input',
-  /** Emit the edited binarization threshold control value. */
-  'update:threshold-input',
   /** Emit the requested single-page or split-spread layout preference. */
   'update:spread-mode',
   /** Emit the boolean geometric reading-order preference. */
@@ -97,28 +93,6 @@ const emit = defineEmits([
             </ul>
           </details>
         </template>
-      </div>
-
-      <div>
-        <div class="flex items-center gap-2">
-          <label class="block text-sm font-medium text-brand-700">Binarization Threshold</label>
-          <AppHelp label="About Binarization Threshold" title="Binarization Threshold"
-            intro="The binarization threshold affects how grayscale images are converted to black and white."
-            link-href="/info#binarization-threshold" link-label="More details in Info" trigger-text="?">
-            <p>
-              Adjusting the binarization threshold can improve OCR accuracy for images with varying contrast. This
-              value can be between 0 and 256, where lower values make the image darker and higher values make it
-              lighter.
-            </p>
-            <p>
-              Note: In an OCR run, binarization is only applied after lines of text have been extracted from the
-              images, before OCR is performed on each line.
-            </p>
-          </AppHelp>
-        </div>
-        <input :value="thresholdInput" type="number" min="0" max="256" step="5"
-          class="mt-1 w-full rounded border border-brand-300 px-3 py-2 text-sm"
-          @input="emit('update:threshold-input', $event.target.value)" />
       </div>
 
       <PageLayoutSelect :model-value="spreadMode"

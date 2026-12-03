@@ -1,75 +1,69 @@
 <script setup>
 /** Roomy, independently scrolling controls beside the PDF canvas. */
-defineProps({
+import { useId } from 'vue'
+import AppHelp from '../../../shared/components/AppHelp.vue'
+
+const props = defineProps({
   pageNumber: { type: Number, required: true },
-  pageInputValue: { type: String, required: true },
-  pageCount: { type: Number, required: true },
-  canGoBackward: { type: Boolean, required: true },
-  canGoForward: { type: Boolean, required: true },
-  zoomLevel: { type: Number, required: true },
+  threshold: { type: [String, Number], required: true },
+  thresholdDisabled: { type: Boolean, default: false },
   maskEditingDisabled: { type: Boolean, required: true },
   maskScope: { type: String, required: true },
   maskTool: { type: String, required: true },
   hasSelection: { type: Boolean, required: true },
   hasPageOverride: { type: Boolean, required: true },
+  regionCount: { type: Number, required: true },
+  recording: { type: Boolean, default: false },
+  recordedOrder: { type: Array, default: () => [] },
+  canFinishRecording: { type: Boolean, default: false },
 })
 const emit = defineEmits([
-  'first-page', 'previous-page', 'next-page', 'last-page',
-  'update:pageInputValue', 'commit-page', 'zoom-out', 'zoom-in', 'zoom-input', 'fit-height',
+  'update:threshold',
+  'start-recording', 'finish-recording', 'cancel-recording', 'undo-recorded-region', 'activate-region',
   'update:maskScope', 'update:maskTool', 'remove-selected', 'reset-scope', 'inherit-shared',
 ])
+const thresholdInputId = useId()
+
+/** Keep preview and submitted OCR settings inside the supported integer range. */
+function updateThreshold(event) {
+  if (props.thresholdDisabled) return
+  const value = Number.parseInt(event.target.value, 10)
+  if (Number.isFinite(value)) emit('update:threshold', Math.max(1, Math.min(256, value)))
+}
+
 const tools = [
   { value: 'select', label: 'Select / move', description: 'Move a box or resize its corners.' },
-  { value: 'include', label: 'Keep area', description: 'Recognize only the text inside.' },
+  { value: 'include', label: 'Add text region', description: 'Draw another area to recognize.' },
   { value: 'exclude', label: 'Exclude area', description: 'Skip the text inside this box.' },
 ]
 </script>
 
 <template>
   <aside aria-label="Preview controls" class="space-y-5 bg-white p-4 text-sm text-brand-800">
-    <section aria-label="Page navigation" class="space-y-3">
-      <div class="flex items-center justify-between gap-2">
-        <h3 class="font-semibold">Page</h3>
-        <label class="flex items-center gap-2">
-          <span class="sr-only">Preview page number</span>
-          <input :value="pageInputValue" type="text" inputmode="numeric" :disabled="pageCount <= 0"
-            class="w-14 rounded-md border border-brand-300 bg-white px-2 py-1.5 text-center"
-            @input="emit('update:pageInputValue', $event.target.value)"
-            @keydown.enter.prevent="emit('commit-page')" @blur="emit('commit-page')" />
-          <span class="text-brand-500">of {{ Math.max(0, pageCount) }}</span>
-        </label>
+    <fieldset :disabled="thresholdDisabled" aria-label="Binarization settings" class="space-y-3">
+      <legend class="mb-2 font-semibold">Binarization</legend>
+      <div class="flex items-center justify-between gap-3">
+        <label :for="thresholdInputId" class="text-xs font-medium text-brand-600">Threshold</label>
+        <AppHelp label="About binarization threshold" title="Binarization threshold"
+          intro="Adjust the cutoff used to convert grayscale text to black and white."
+          link-href="/info#binarization-threshold" link-label="More details in Info" trigger-text="?">
+          <p>Lower values make the result lighter; higher values make it darker.</p>
+          <p>During OCR, this threshold is applied after text lines have been detected.</p>
+        </AppHelp>
       </div>
-      <div class="grid grid-cols-4 gap-2">
-        <button type="button" class="preview-control" aria-label="First page" title="First page"
-          :disabled="!canGoBackward" @click="emit('first-page')">⏮</button>
-        <button type="button" class="preview-control" aria-label="Previous page" title="Previous page"
-          :disabled="!canGoBackward" @click="emit('previous-page')">◀</button>
-        <button type="button" class="preview-control" aria-label="Next page" title="Next page"
-          :disabled="!canGoForward" @click="emit('next-page')">▶</button>
-        <button type="button" class="preview-control" aria-label="Last page" title="Last page"
-          :disabled="!canGoForward" @click="emit('last-page')">⏭</button>
-      </div>
-    </section>
+      <input :id="thresholdInputId" :value="threshold" type="number" min="1" max="256" step="1"
+        class="w-full rounded-md border border-brand-300 bg-white px-3 py-2 text-sm disabled:opacity-50"
+        @input="updateThreshold" @blur="$event.target.value = String(threshold)" />
+      <input :value="threshold" type="range" min="1" max="256" step="1" aria-label="Binarization threshold slider"
+        class="w-full accent-brand-700" @input="updateThreshold" />
+      <p class="text-xs leading-5 text-brand-500">Adjust while viewing the page. The preview updates automatically.</p>
+    </fieldset>
 
-    <section aria-label="Preview zoom" class="space-y-3 border-t border-brand-100 pt-4">
-      <div class="flex justify-between gap-2">
-        <h3 class="font-semibold">Zoom</h3>
-        <span class="tabular-nums text-brand-500">{{ Math.round(zoomLevel * 100) }}%</span>
-      </div>
-      <div class="flex items-center gap-3">
-        <button type="button" class="preview-control w-9 shrink-0" aria-label="Zoom out" @click="emit('zoom-out')">−</button>
-        <input type="range" min="0.1" max="3" step="0.05" :value="zoomLevel" aria-label="Preview zoom level"
-          class="min-w-0 flex-1 accent-brand-700" @input="emit('zoom-input', $event)" />
-        <button type="button" class="preview-control w-9 shrink-0" aria-label="Zoom in" @click="emit('zoom-in')">+</button>
-      </div>
-      <button type="button" class="preview-control w-full" @click="emit('fit-height')">Fit Height</button>
-    </section>
-
-    <fieldset :disabled="maskEditingDisabled" class="space-y-3 border-t border-brand-100 pt-4">
-      <legend class="float-left mb-3 w-full font-semibold">OCR area</legend>
+    <fieldset aria-label="OCR area controls" :disabled="maskEditingDisabled" class="space-y-3 border-t border-brand-100 pt-4">
+      <legend class="float-left mb-3 w-full font-semibold">Specify OCR Area</legend>
       <label class="block clear-both">
         <span class="mb-1.5 block text-xs font-medium text-brand-600">Apply edits to</span>
-        <select :value="maskScope" aria-label="Mask scope" class="w-full rounded-md border border-brand-300 bg-white px-3 py-2"
+        <select :disabled="recording" :value="maskScope" aria-label="Mask scope" class="w-full rounded-md border border-brand-300 bg-white px-3 py-2"
           @change="emit('update:maskScope', $event.target.value)">
           <option value="all">All pages</option>
           <option value="page">This page only (page {{ pageNumber }})</option>
@@ -87,7 +81,7 @@ const tools = [
 
       <div class="space-y-2">
         <button v-for="tool in tools" :key="tool.value" type="button" :aria-label="tool.label"
-          :aria-pressed="maskTool === tool.value" class="w-full rounded-md border px-3 py-2 text-left transition-colors disabled:opacity-50"
+          :aria-pressed="maskTool === tool.value" :disabled="recording" class="w-full rounded-md border px-3 py-2 text-left transition-colors disabled:opacity-50"
           :class="maskTool === tool.value ? 'border-brand-600 bg-brand-50 ring-1 ring-brand-600' : 'border-brand-200 hover:bg-brand-50'"
           @click="emit('update:maskTool', tool.value)">
           <span class="block text-sm font-medium">{{ tool.label }}</span>
@@ -95,17 +89,45 @@ const tools = [
         </button>
       </div>
 
+      
       <div class="space-y-2 border-t border-brand-100 pt-3">
-        <button type="button" class="preview-control w-full" :disabled="!hasSelection" @click="emit('remove-selected')">Delete selected</button>
-        <button type="button" class="preview-control w-full" @click="emit('reset-scope')">Clear area</button>
+        <button type="button" class="preview-control w-full" :disabled="recording || !hasSelection" @click="emit('remove-selected')">Delete selected</button>
+        <button type="button" class="preview-control w-full" :disabled="recording" @click="emit('reset-scope')">Clear area</button>
         <button v-if="maskScope === 'page' && hasPageOverride" type="button" class="preview-control w-full"
-          @click="emit('inherit-shared')">Use shared mask</button>
+        :disabled="recording" @click="emit('inherit-shared')">Use shared mask</button>
       </div>
     </fieldset>
-    <p class="border-t border-brand-100 pt-3 text-xs leading-5 text-brand-500">
-      Drag on the page to draw. Shaded areas are excluded from OCR.
-      Changes apply to the next OCR run.
-    </p>
+    <section aria-label="Text region reading order" class="space-y-3 border-t border-brand-100 pt-3">
+      <h3 class="text-sm font-semibold">Reading order</h3>
+      <p v-if="!regionCount" class="text-xs leading-5 text-brand-500">The whole page is eligible for OCR. Add text regions to control the order of columns or articles.</p>
+      <p v-else class="text-xs leading-5 text-brand-500">Regions are read in their numbered order. Overlapping text belongs to the first region.</p>
+      <ol v-if="regionCount" class="max-h-40 space-y-1 overflow-y-auto" aria-label="Text regions">
+        <li v-for="(_, index) in regionCount" :key="index">
+          <button type="button" class="preview-control flex w-full items-center justify-between text-left"
+            :aria-label="`Text region ${index + 1}`" @click="emit('activate-region', index)">
+            <span>Region {{ index + 1 }}</span>
+            <span v-if="recording && recordedOrder.includes(index)" class="font-semibold text-blue-700">
+              {{ recordedOrder.indexOf(index) + 1 }}
+            </span>
+          </button>
+        </li>
+      </ol>
+      <template v-if="recording">
+        <p role="status" class="rounded-md bg-blue-50 p-3 text-xs leading-5 text-blue-900">
+          Click each text region in reading order. {{ recordedOrder.length }} of {{ regionCount }} selected.
+          Changing pages or pressing Escape cancels recording.
+        </p>
+        <button type="button" class="preview-control w-full" :disabled="!canFinishRecording"
+          @click="emit('finish-recording')">Finish reading order</button>
+        <div class="grid grid-cols-2 gap-2">
+          <button type="button" class="preview-control" :disabled="!recordedOrder.length"
+            @click="emit('undo-recorded-region')">Undo last click</button>
+          <button type="button" class="preview-control" @click="emit('cancel-recording')">Cancel recording</button>
+        </div>
+      </template>
+      <button v-else type="button" class="preview-control w-full" :disabled="regionCount < 2"
+        @click="emit('start-recording')">Record reading order</button>
+    </section>
   </aside>
 </template>
 

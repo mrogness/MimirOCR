@@ -1,6 +1,6 @@
 /** Normalized OCR rectangles shared by preview editing and project settings. */
 export function emptyPageMask() {
-  return { include: null, exclude: [] }
+  return { include: [], exclude: [] }
 }
 
 export function emptyOcrMasks() {
@@ -16,8 +16,9 @@ function rectangle(value) {
 }
 
 function pageMask(value) {
+  const includes = Array.isArray(value?.include) ? value.include : value?.include ? [value.include] : []
   return {
-    include: rectangle(value?.include),
+    include: includes.map(rectangle).filter(Boolean).slice(0, 200),
     exclude: Array.isArray(value?.exclude) ? value.exclude.map(rectangle).filter(Boolean).slice(0, 200) : [],
   }
 }

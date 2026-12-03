@@ -1,7 +1,7 @@
 import { nextTick, ref } from 'vue'
 import { describe, expect, it, vi } from 'vitest'
 import { useOcrMaskEditor } from '../useOcrMaskEditor'
-import { emptyOcrMasks, normalizedPointer } from '../../ocrMasks'
+import { emptyOcrMasks, normalizeOcrMasks, normalizedPointer } from '../../ocrMasks'
 
 function harness(initial = emptyOcrMasks()) {
   const masks = ref(initial)
@@ -22,6 +22,67 @@ function harness(initial = emptyOcrMasks()) {
 }
 
 describe('OCR mask editing', () => {
+  it('adds several text regions and saves the complete recorded click order', async () => {
+    const h = harness()
+    h.editor.tool.value = 'include'
+    await nextTick()
+    h.drag([.1, .1], [.4, .9])
+    await nextTick()
+    h.drag([.6, .1], [.9, .9])
+    expect(h.masks.value.default_mask.include).toHaveLength(2)
+    h.editor.startRecording()
+    expect([h.editor.regionNumber(0), h.editor.regionNumber(1)]).toEqual([null, null])
+    h.editor.activateRegion(1)
+    h.editor.activateRegion(1) // Repeated clicks do not duplicate or renumber a region.
+    expect(h.editor.recordedOrder.value).toEqual([1])
+    expect(h.editor.regionNumber(1)).toBe(1)
+    h.editor.finishRecording()
+    expect(h.masks.value.default_mask.include[0].x0).toBe(.1)
+    h.editor.activateRegion(0)
+    expect([h.editor.regionNumber(0), h.editor.regionNumber(1)]).toEqual([2, 1])
+    h.editor.finishRecording()
+    expect(h.masks.value.default_mask.include.map(r => r.x0)).toEqual([.6, .1])
+    expect(h.editor.recording.value).toBe(false)
+    expect([h.editor.regionNumber(0), h.editor.regionNumber(1)]).toEqual([1, 2])
+  })
+
+  it('undoes a recorded click and cancels without modifying saved masks', () => {
+    const h = harness({ default_mask: { include: [
+      { x0: .1, y0: .1, x1: .4, y1: .9 }, { x0: .6, y0: .1, x1: .9, y1: .9 },
+    ], exclude: [] }, pages: {} })
+    h.editor.startRecording()
+    h.editor.activateRegion(1)
+    h.editor.undoRecordedRegion()
+    expect(h.editor.recordedOrder.value).toEqual([])
+    h.editor.activateRegion(0)
+    h.editor.cancel()
+    expect(h.update).not.toHaveBeenCalled()
+    h.editor.startRecording()
+    h.editor.activateRegion(1)
+    h.pageNumber.value = 2
+    expect(h.editor.recording.value).toBe(false)
+    expect(h.update).not.toHaveBeenCalled()
+  })
+
+  it('records an independent page override and preserves shared region ordering', () => {
+    const h = harness({ default_mask: { include: [
+      { x0: .1, y0: .1, x1: .4, y1: .9 }, { x0: .6, y0: .1, x1: .9, y1: .9 },
+    ], exclude: [] }, pages: {} })
+    h.editor.scope.value = 'page'
+    h.editor.startRecording()
+    h.editor.activateRegion(1)
+    h.editor.activateRegion(0)
+    h.editor.finishRecording()
+    expect(h.masks.value.pages[1].include.map(r => r.x0)).toEqual([.6, .1])
+    expect(h.masks.value.default_mask.include.map(r => r.x0)).toEqual([.1, .6])
+  })
+
+  it('migrates saved single inclusion rectangles without losing their geometry', () => {
+    const rect = { x0: .1, y0: .2, x1: .9, y1: .8 }
+    expect(normalizeOcrMasks({ default_mask: { include: rect }, pages: { 2: {} } }))
+      .toEqual({ default_mask: { include: [rect], exclude: [] }, pages: { 2: { include: [], exclude: [] } } })
+  })
+
   it('defaults to all pages and normalizes reversed drawing gestures', async () => {
     const h = harness()
     expect(h.editor.scope.value).toBe('all')
@@ -33,23 +94,23 @@ describe('OCR mask editing', () => {
   })
 
   it('snapshots shared rectangles on a page edit and restores inheritance explicitly', async () => {
-    const h = harness({ default_mask: { include: null, exclude: [{ x0: 0, y0: 0, x1: 1, y1: .1 }] }, pages: {} })
+    const h = harness({ default_mask: { include: [], exclude: [{ x0: 0, y0: 0, x1: 1, y1: .1 }] }, pages: {} })
     h.editor.scope.value = 'page'
     h.editor.tool.value = 'include'
     await nextTick()
     h.drag([.1, .2], [.9, .8])
     expect(h.masks.value.pages[1].exclude).toHaveLength(1)
-    expect(h.masks.value.default_mask.include).toBeNull()
+    expect(h.masks.value.default_mask.include).toEqual([])
     await nextTick()
     h.editor.resetScope()
-    expect(h.masks.value.pages[1]).toEqual({ include: null, exclude: [] })
+    expect(h.masks.value.pages[1]).toEqual({ include: [], exclude: [] })
     expect(h.masks.value.default_mask.exclude).toHaveLength(1)
     h.editor.inheritSharedMask()
     expect(h.masks.value.pages).toEqual({})
   })
 
   it('keeps existing page overrides when editing the shared mask', async () => {
-    const h = harness({ default_mask: { include: null, exclude: [] }, pages: { 2: { include: null, exclude: [] } } })
+    const h = harness({ default_mask: { include: [], exclude: [] }, pages: { 2: { include: [], exclude: [] } } })
     h.editor.tool.value = 'exclude'
     await nextTick()
     h.drag([0, 0], [1, .1])
@@ -57,19 +118,19 @@ describe('OCR mask editing', () => {
   })
 
   it('moves within page bounds, resizes corners, and removes selected rectangles', async () => {
-    const h = harness({ default_mask: { include: { x0: .2, y0: .2, x1: .8, y1: .8 }, exclude: [] }, pages: {} })
-    h.drag([.5, .5], [1, 1], 'include')
-    expect(h.masks.value.default_mask.include.x1).toBe(1)
-    expect(h.masks.value.default_mask.include.x0).toBeCloseTo(.4)
+    const h = harness({ default_mask: { include: [{ x0: .2, y0: .2, x1: .8, y1: .8 }], exclude: [] }, pages: {} })
+    h.drag([.5, .5], [1, 1], 'include', 0)
+    expect(h.masks.value.default_mask.include[0].x1).toBe(1)
+    expect(h.masks.value.default_mask.include[0].x0).toBeCloseTo(.4)
     await nextTick()
-    h.drag([1, 1], [.8, .9], 'include', null, 'se')
-    expect(h.masks.value.default_mask.include.x1).toBe(.8)
-    expect(h.masks.value.default_mask.include.y1).toBe(.9)
+    h.drag([1, 1], [.8, .9], 'include', 0, 'se')
+    expect(h.masks.value.default_mask.include[0].x1).toBe(.8)
+    expect(h.masks.value.default_mask.include[0].y1).toBe(.9)
     await nextTick()
-    h.editor.pointerDown(h.event(.6, .6), 'include')
+    h.editor.pointerDown(h.event(.6, .6), 'include', 0)
     h.editor.pointerUp(h.event(.6, .6))
     h.editor.removeSelected()
-    expect(h.masks.value.default_mask.include).toBeNull()
+    expect(h.masks.value.default_mask.include).toEqual([])
   })
 
   it('cancels unfinished gestures on navigation and blocks edits while disabled', async () => {
@@ -90,10 +151,10 @@ describe('OCR mask editing', () => {
   })
 
   it('ignores a click without creating an override and rejects tiny rectangles', async () => {
-    const h = harness({ default_mask: { include: { x0: .1, y0: .1, x1: .9, y1: .9 }, exclude: [] }, pages: {} })
+    const h = harness({ default_mask: { include: [{ x0: .1, y0: .1, x1: .9, y1: .9 }], exclude: [] }, pages: {} })
     h.editor.scope.value = 'page'
     await nextTick()
-    h.editor.pointerDown(h.event(.5, .5), 'include')
+    h.editor.pointerDown(h.event(.5, .5), 'include', 0)
     h.editor.pointerUp(h.event(.5, .5))
     expect(h.update).not.toHaveBeenCalled()
     h.editor.tool.value = 'exclude'

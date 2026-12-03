@@ -9,6 +9,7 @@ from backend.persistence.models import Line
 def snapshot():
     return {
         "id": 101, "page_id": 10, "line_order": 1,
+        "text_region": 2,
         "ocr_text": "Første linje", "corrected_text": "Ændret ſkrift",
         "bounding_box": {"x_min": 1, "y_min": 2, "x_max": 50, "y_max": 20},
         "polygon_points": [[1, 2], [50, 2], [50, 20]],
@@ -67,7 +68,7 @@ def test_delete_restore_roundtrip_preserves_geometry_and_order(line_client):
     assert response.status_code == 200
     restored = response.json()["line"]
     assert restored["line_order"] == 2
-    for field in ("bounding_box", "polygon_points", "char_positions", "corrected_text"):
+    for field in ("bounding_box", "polygon_points", "char_positions", "corrected_text", "text_region"):
         assert restored[field] == payload["line"][field]
     with sessions() as db:
         assert db.get(Line, 102).line_order == 1

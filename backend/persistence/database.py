@@ -43,6 +43,7 @@ def ensure_schema() -> None:
         _ensure_column(connection, "projects", "ocr_last_status", "VARCHAR")
         _ensure_column(connection, "projects", "ocr_last_elapsed_seconds", "FLOAT")
         _ensure_column(connection, "lines", "line_order", "INTEGER")
+        _ensure_column(connection, "lines", "text_region", "INTEGER")
         _ensure_column(connection, "lines", "polygon_points", "VARCHAR")
         _ensure_column(connection, "lines", "char_positions", "VARCHAR")
         connection.execute(text("UPDATE projects SET ocr_run_count = 0 WHERE ocr_run_count IS NULL"))
