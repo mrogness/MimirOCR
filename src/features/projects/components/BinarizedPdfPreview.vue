@@ -5,6 +5,8 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRef, watch } from 'vue'
 
 import { usePdfBinarizationPreview } from '../composables/usePdfBinarizationPreview'
+import { useOcrMaskEditor } from '../composables/useOcrMaskEditor'
+import { emptyOcrMasks } from '../ocrMasks'
 import { useImageViewport } from '../../../shared/composables/useImageViewport'
 
 const props = defineProps({
@@ -16,8 +18,13 @@ const props = defineProps({
   threshold: { type: [String, Number], default: 170 },
   /** Human-readable source PDF filename shown above the preview. */
   displayName: { type: String, default: '' },
+  /** Project-wide mask and one-based page overrides. */
+  pageMasks: { type: Object, default: emptyOcrMasks },
+  /** Prevent changes while submitting or running OCR. */
+  masksDisabled: { type: Boolean, default: false },
 })
 
+const emit = defineEmits(['update:pageMasks'])
 const currentPageNumber = ref(1)
 const pageInputValue = ref('1')
 
@@ -58,6 +65,25 @@ const hasPdfUrl = computed(() => Boolean(String(props.pdfUrl || '').trim()))
 const isReadyToShowImage = computed(
   () => hasPdfUrl.value && Boolean(previewImageUrl.value) && !errorMessage.value,
 )
+
+const maskEditingDisabled = computed(() => props.masksDisabled || !isReadyToShowImage.value
+  || isLoadingDocument.value || isRenderingPage.value)
+const {
+  scope: maskScope, tool: maskTool, selection: maskSelection, currentMask,
+  selectedRectangle, hasPageOverride, inclusionShade, resetScope, inheritSharedMask,
+  removeSelected, cancel: cancelMaskGesture, pointerDown, pointerMove, pointerUp,
+} = useOcrMaskEditor({
+  masks: toRef(props, 'pageMasks'), pageNumber: currentPageNumber,
+  disabled: maskEditingDisabled, update: (value) => emit('update:pageMasks', value),
+})
+const maskHandles = computed(() => {
+  const r = selectedRectangle.value
+  if (!r || maskTool.value !== 'select') return []
+  return [
+    { corner: 'nw', x: r.x0, y: r.y0 }, { corner: 'ne', x: r.x1, y: r.y0 },
+    { corner: 'sw', x: r.x0, y: r.y1 }, { corner: 'se', x: r.x1, y: r.y1 },
+  ]
+})
 
 const canGoBackward = computed(() => pageCount.value > 0 && currentPageNumber.value > 1)
 const canGoForward = computed(
@@ -200,10 +226,6 @@ watch(pageCount, (nextTotal) => {
   pageInputValue.value = String(currentPageNumber.value)
 })
 
-watch(overlayPanelRef, () => {
-  attachViewportResizeObserver()
-})
-
 onMounted(() => {
   window.addEventListener('resize', onWindowResize)
   recalculatePanelViewportHeight()
@@ -283,6 +305,34 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
+    <fieldset :disabled="maskEditingDisabled" class="rounded border border-brand-300 bg-brand-50 p-2 text-xs text-brand-900">
+      <legend class="px-1 font-semibold">OCR area</legend>
+      <div class="flex flex-wrap items-center gap-2">
+        <label>Apply edits to
+          <select v-model="maskScope" aria-label="Mask scope" class="rounded border border-brand-300 bg-white p-1">
+            <option value="all">All pages</option>
+            <option value="page">This page only</option>
+          </select>
+        </label>
+        <button v-for="item in [{ value: 'select', label: 'Select / move' }, { value: 'include', label: 'Keep area' }, { value: 'exclude', label: 'Exclude area' }]"
+          :key="item.value" type="button" :aria-pressed="maskTool === item.value"
+          class="rounded border border-brand-400 px-2 py-1 disabled:opacity-50"
+          :class="maskTool === item.value ? 'bg-brand-700 text-white' : 'bg-white'"
+          @click="maskTool = item.value">{{ item.label }}</button>
+        <button type="button" class="rounded border border-brand-400 bg-white px-2 py-1 disabled:opacity-50"
+          :disabled="!maskSelection" @click="removeSelected">Delete selected</button>
+        <button type="button" class="rounded border border-brand-400 bg-white px-2 py-1" @click="resetScope">Clear area</button>
+        <button v-if="maskScope === 'page' && hasPageOverride" type="button"
+          class="rounded border border-brand-400 bg-white px-2 py-1" @click="inheritSharedMask">Use shared mask</button>
+      </div>
+      <p class="mt-1">Drag to draw. Select a box to move it or resize its corners. Shaded areas are excluded from OCR.</p>
+      <p v-if="maskScope === 'all'" class="mt-1">
+        Editing the shared mask. Existing page overrides stay unchanged.
+        <span v-if="hasPageOverride" class="font-semibold">This page has an override; choose “This page only” to see it.</span>
+      </p>
+      <p v-else class="mt-1">{{ hasPageOverride ? 'This page uses its own mask.' : 'This page inherits the shared mask until edited.' }}</p>
+    </fieldset>
+
     <div class="min-h-0 min-w-0 flex-1 overflow-hidden rounded border border-brand-200 bg-brand-100 p-2">
       <div
         :ref="setOverlayPanelRef"
@@ -303,16 +353,40 @@ onBeforeUnmount(() => {
           {{ isLoadingDocument ? 'Loading PDF...' : 'Rendering page preview...' }}
         </div>
 
-        <img
-          v-if="isReadyToShowImage"
-          :ref="setImageRef"
-          :src="previewImageUrl"
-          alt="Binarized page preview"
-          class="block h-auto max-w-none"
-          :style="{ width: `${imageDisplayWidth}px`, height: `${imageDisplayHeight}px` }"
-          draggable="false"
-          @load="onPageImageLoad"
-        />
+        <div v-if="isReadyToShowImage" class="relative"
+          :style="{ width: `${imageDisplayWidth}px`, height: `${imageDisplayHeight}px` }">
+          <img
+            :ref="setImageRef"
+            :src="previewImageUrl"
+            alt="Binarized page preview"
+            class="block h-auto max-w-none"
+            :style="{ width: `${imageDisplayWidth}px`, height: `${imageDisplayHeight}px` }"
+            draggable="false"
+            @load="onPageImageLoad"
+          />
+          <svg viewBox="0 0 1 1" preserveAspectRatio="none" tabindex="0" aria-label="OCR area editor"
+            class="absolute inset-0 h-full w-full touch-none outline-none focus:ring-2 focus:ring-brand-500"
+            :class="maskTool === 'select' ? 'cursor-default' : 'cursor-crosshair'"
+            @pointerdown="pointerDown($event)" @pointermove="pointerMove" @pointerup="pointerUp"
+            @pointercancel="cancelMaskGesture" @lostpointercapture="cancelMaskGesture"
+            @keydown.esc.prevent="cancelMaskGesture" @keydown.delete.prevent="removeSelected"
+            @keydown.backspace.prevent="removeSelected">
+            <path v-if="inclusionShade" :d="inclusionShade" fill-rule="evenodd" fill="rgba(30,41,59,0.4)" pointer-events="none" />
+            <rect v-if="currentMask.include" :x="currentMask.include.x0" :y="currentMask.include.y0"
+              :width="currentMask.include.x1 - currentMask.include.x0" :height="currentMask.include.y1 - currentMask.include.y0"
+              fill="transparent" stroke="#059669" stroke-width="2" vector-effect="non-scaling-stroke"
+              @pointerdown.stop="pointerDown($event, 'include')" />
+            <rect v-for="(rect, index) in currentMask.exclude" :key="index"
+              :x="rect.x0" :y="rect.y0" :width="rect.x1 - rect.x0" :height="rect.y1 - rect.y0"
+              fill="rgba(220,38,38,0.3)" stroke="#dc2626" stroke-width="2" vector-effect="non-scaling-stroke"
+              @pointerdown.stop="pointerDown($event, 'exclude', index)" />
+            <rect v-for="handle in maskHandles" :key="handle.corner"
+              :x="handle.x - 4 / imageDisplayWidth" :y="handle.y - 4 / imageDisplayHeight"
+              :width="8 / imageDisplayWidth" :height="8 / imageDisplayHeight"
+              fill="white" stroke="#0f172a" stroke-width="1" vector-effect="non-scaling-stroke"
+              @pointerdown.stop="pointerDown($event, maskSelection.kind, maskSelection.index, handle.corner)" />
+          </svg>
+        </div>
 
         <div
           v-if="isApplyingThreshold && isReadyToShowImage"

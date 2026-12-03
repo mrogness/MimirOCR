@@ -5,6 +5,7 @@
 import { ref, watch } from 'vue'
 
 import { getProjectSettings, saveProjectSettings } from '../../../shared/services/appSettings'
+import { emptyOcrMasks, normalizeOcrMasks } from '../ocrMasks'
 
 /**
  * Manage per-project OCR settings, source-DPI analysis, PDF upload, and job admission.
@@ -43,6 +44,8 @@ export function useUploadActions({
   const strictTopToBottom = ref(false)
   const ijDisambiguation = ref(true)
   const spreadMode = ref('split-spread')
+  const pageMasks = ref(emptyOcrMasks())
+  const maskSource = ref('')
 
   const isAnalyzingDpi = ref(false)
   const dpiAnalysis = ref(null)
@@ -69,6 +72,8 @@ export function useUploadActions({
     spreadMode.value = settings.spreadMode
     strictTopToBottom.value = settings.strictTopToBottom === true
     ijDisambiguation.value = settings.ijDisambiguation !== false
+    pageMasks.value = settings.pageMasks
+    maskSource.value = settings.maskSource
   }
 
   /**
@@ -83,15 +88,22 @@ export function useUploadActions({
       spreadMode: spreadMode.value,
       strictTopToBottom: strictTopToBottom.value,
       ijDisambiguation: ijDisambiguation.value,
+      pageMasks: pageMasks.value,
+      maskSource: maskSource.value,
     })
   }
 
   watch(() => project.value?.id, loadProjectScopedSettings, { immediate: true })
   watch(
-    [dpiInput, thresholdInput, spreadMode, strictTopToBottom, ijDisambiguation],
+    [dpiInput, thresholdInput, spreadMode, strictTopToBottom, ijDisambiguation, pageMasks, maskSource],
     persistProjectScopedSettings,
   )
   watch(selectedPdf, (file) => {
+    if (file) {
+      const identity = JSON.stringify([file.name, file.size, file.lastModified])
+      if (maskSource.value !== identity) pageMasks.value = emptyOcrMasks()
+      maskSource.value = identity
+    }
     void analyzeSelectedPdf(file)
   })
 
@@ -223,6 +235,14 @@ export function useUploadActions({
     processingEndMs.value = null
     startElapsedTimer()
 
+    // Snapshot the request before either network operation can yield to edits.
+    const config = {
+      dpi: toPositiveInteger(dpiInput.value, 300),
+      binarization_threshold: toPositiveInteger(thresholdInput.value, 170),
+      strict_top_to_bottom: strictTopToBottom.value,
+      disambiguate_ij: ijDisambiguation.value,
+      page_masks: normalizeOcrMasks(pageMasks.value),
+    }
     try {
       const form = new FormData()
       form.append('file', selectedPdf.value)
@@ -240,12 +260,7 @@ export function useUploadActions({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           upload_id: uploadData.upload_id,
-          config: {
-            dpi: toPositiveInteger(dpiInput.value, 300),
-            binarization_threshold: toPositiveInteger(thresholdInput.value, 170),
-            strict_top_to_bottom: strictTopToBottom.value,
-            disambiguate_ij: ijDisambiguation.value,
-          },
+          config,
         }),
       })
       if (!startResponse.ok) {
@@ -282,6 +297,7 @@ export function useUploadActions({
     strictTopToBottom,
     ijDisambiguation,
     spreadMode,
+    pageMasks,
     onPdfSelected,
     uploadPdfAndStartOcr,
   }
