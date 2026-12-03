@@ -2,9 +2,9 @@
  * @file Validate and upload the selected PDF, construct OCR job requests, and update
  * submission feedback.
  */
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 
-import { getProjectSettings, saveProjectSettings } from '../../../shared/services/appSettings'
+import { getProjectSettings, saveProjectSettings, useProjectSpreadMode } from '../../../shared/services/appSettings'
 import { emptyOcrMasks, normalizeOcrMasks } from '../ocrMasks'
 
 /**
@@ -43,7 +43,7 @@ export function useUploadActions({
   const thresholdInput = ref('170')
   const strictTopToBottom = ref(false)
   const ijDisambiguation = ref(true)
-  const spreadMode = ref('split-spread')
+  const spreadMode = useProjectSpreadMode(computed(() => project.value?.id))
   const pageMasks = ref(emptyOcrMasks())
   const maskSource = ref('')
 
@@ -69,7 +69,6 @@ export function useUploadActions({
     const settings = getProjectSettings(project.value?.id)
     dpiInput.value = String(settings.dpi)
     thresholdInput.value = String(settings.binarizationThreshold)
-    spreadMode.value = settings.spreadMode
     strictTopToBottom.value = settings.strictTopToBottom === true
     ijDisambiguation.value = settings.ijDisambiguation !== false
     pageMasks.value = settings.pageMasks
@@ -95,7 +94,7 @@ export function useUploadActions({
 
   watch(() => project.value?.id, loadProjectScopedSettings, { immediate: true })
   watch(
-    [dpiInput, thresholdInput, spreadMode, strictTopToBottom, ijDisambiguation, pageMasks, maskSource],
+    [dpiInput, thresholdInput, strictTopToBottom, ijDisambiguation, pageMasks, maskSource],
     persistProjectScopedSettings,
   )
   watch(selectedPdf, (file) => {

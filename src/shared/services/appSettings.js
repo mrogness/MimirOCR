@@ -1,10 +1,36 @@
 /**
  * @file Persist application and project settings and apply frontend theme preferences.
  */
+import { computed, ref } from 'vue'
 import { emptyOcrMasks, normalizeOcrMasks } from '../../features/projects/ocrMasks'
 
 const BRAND_THEME_KEY = 'mimir.ui.brandTheme'
 const PROJECT_SETTINGS_PREFIX = 'mimir.projectSettings.'
+const projectSettingsRevision = ref(0)
+
+// localStorage events cover other app windows; local writes notify readers below.
+function onProjectSettingsStorage(event) {
+  if (event.key === null || event.key.startsWith(PROJECT_SETTINGS_PREFIX)) {
+    projectSettingsRevision.value += 1
+  }
+}
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', onProjectSettingsStorage)
+  import.meta.hot?.dispose(() => window.removeEventListener('storage', onProjectSettingsStorage))
+}
+
+/** One writable project preference shared by upload controls and export controls. */
+export function useProjectSpreadMode(projectId) {
+  return computed({
+    get() {
+      projectSettingsRevision.value
+      return getProjectSettings(projectId.value).spreadMode
+    },
+    set(value) {
+      saveProjectSettings(projectId.value, { spreadMode: value })
+    },
+  })
+}
 
 export const PERFORMANCE_PROFILE_OPTIONS = [
   {
@@ -166,6 +192,10 @@ export function saveProjectSettings(projectId, nextSettings) {
   safe.ijDisambiguation = safe.ijDisambiguation !== false
   safe.pageMasks = normalizeOcrMasks(safe.pageMasks)
   safe.maskSource = typeof safe.maskSource === 'string' ? safe.maskSource : ''
-  if (key) localStorage.setItem(key, JSON.stringify(safe))
+  const serialized = JSON.stringify(safe)
+  if (key && localStorage.getItem(key) !== serialized) {
+    localStorage.setItem(key, serialized)
+    projectSettingsRevision.value += 1
+  }
   return safe
 }

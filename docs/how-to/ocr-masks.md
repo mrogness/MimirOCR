@@ -1,6 +1,16 @@
 # Select the OCR area
 
-Before submitting a PDF, use **OCR area** in the page preview:
+Project settings open while choosing a PDF, then collapse to the **Settings** rail
+on the left. Use that rail to reopen the panel for changing the source file,
+processing options, or project name. **Back to preview**, Escape, or clicking
+outside the panel closes it. The preview stays mounted, preserving its selected
+page, zoom, and mask edits while settings are opened and closed.
+
+Page navigation, zoom, and **OCR area** controls are grouped in a scrollable
+sidebar to the right of the preview. In narrow windows, the controls move beneath
+the canvas and scroll independently so the page remains accessible.
+
+Before submitting a PDF, use **OCR area** in that sidebar:
 
 1. Leave **Apply edits to: All pages** selected to edit the shared mask.
 2. Choose **Keep area** and drag a rectangle around the text to retain. Only one
@@ -29,6 +39,17 @@ modification time resets them. As with the existing processing workflow, select
 the source PDF before submitting another OCR run. Edits apply to the next run;
 they do not modify existing transcripts or corrections. Controls are locked while
 OCR is active or submission is in progress.
+
+## One page or two-page spread
+
+**Source page layout** is available in both project settings and the export
+dialog, with the same choices: **One page per scan** and **Two-page spread per
+scan**. They edit one saved preference for the current project. Changing either
+control immediately updates the other and the preview's layout summary; opening
+and closing the panels does not reset it. The preference stays separate for each
+project. The export request uses the displayed choice, rather than replacing it
+with a hidden default. This control describes the source scan; it is separate
+from output paper size and the preserve-lines/reflow export choice.
 
 ## Processing and coordinates
 

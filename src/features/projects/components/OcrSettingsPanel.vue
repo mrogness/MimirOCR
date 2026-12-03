@@ -3,6 +3,7 @@
  * @file Collect rasterization, segmentation, and recognition choices for the next OCR run.
  */
 import AppHelp from '../../../shared/components/AppHelp.vue'
+import PageLayoutSelect from '../../../shared/components/PageLayoutSelect.vue'
 
 defineProps({
   /** Whether source scan-resolution analysis is currently pending. */
@@ -42,7 +43,7 @@ const emit = defineEmits([
     <h3 class="text-base font-semibold text-brand-800">OCR Settings</h3>
     <p class="mt-1 text-sm text-brand-500">Adjust processing options before submitting OCR.</p>
 
-    <div class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+    <div class="mt-4 grid grid-cols-1 gap-5">
       <div>
         <div class="flex items-center gap-2">
           <div class="flex items-center gap-2">
@@ -120,15 +121,8 @@ const emit = defineEmits([
           @input="emit('update:threshold-input', $event.target.value)" />
       </div>
 
-      <div>
-        <label class="block text-sm font-medium text-brand-700">Page Layout</label>
-        <select :value="spreadMode"
-          class="mt-1 w-full rounded border border-brand-300 bg-white px-3 py-2 text-sm text-brand-900"
-          @change="emit('update:spread-mode', $event.target.value)">
-          <option value="split-spread">Split Left/Right Spread</option>
-          <option value="single">Single Page Per Scan</option>
-        </select>
-      </div>
+      <PageLayoutSelect :model-value="spreadMode"
+        @update:model-value="emit('update:spread-mode', $event)" />
 
       <div class="flex items-end">
         <label class="flex items-center gap-2 text-sm text-brand-700">
@@ -138,7 +132,7 @@ const emit = defineEmits([
         </label>
       </div>
 
-      <div class="sm:col-span-2">
+      <div class="min-w-0">
         <label class="flex items-center gap-2 text-sm text-brand-700">
           <input :checked="ijDisambiguation" type="checkbox"
             @change="emit('update:ij-disambiguation', $event.target.checked)" />

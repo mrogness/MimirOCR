@@ -14,6 +14,8 @@ defineProps({
   threshold: { type: [String, Number], required: true },
   /** Human-readable source PDF filename shown above the preview. */
   displayName: { type: String, default: '' },
+  /** Shared interpretation of source images, also editable during export. */
+  spreadMode: { type: String, default: 'split-spread' },
   /** Error message from loading the project's previously stored PDF preview. */
   sourcePdfPreviewError: { type: String, default: '' },
   /** Whether PDF upload and initial OCR job submission are in progress. */
@@ -42,14 +44,22 @@ const emit = defineEmits([
 </script>
 
 <template>
-  <section class="flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded border border-brand-200 bg-white p-5">
-    <h2 class="text-lg font-semibold">Preview Selection and Submit</h2>
-    <p class="mt-1 text-sm text-brand-500">Preview your selected file and start OCR processing.</p>
+  <section class="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-white p-4">
+    <header class="flex shrink-0 flex-wrap items-start justify-between gap-3">
+      <div class="min-w-0 flex-1">
+        <h2 class="text-lg font-semibold text-brand-900">PDF preview</h2>
+        <p class="mt-1 truncate text-sm text-brand-500" :title="displayName">{{ displayName }}</p>
+      </div>
+      <div class="flex flex-wrap gap-2 text-xs text-brand-600">
+        <span class="rounded bg-brand-50 px-2 py-1">{{ dpi }} DPI</span>
+        <span class="rounded bg-brand-50 px-2 py-1">{{ spreadMode === 'single' ? 'One page per scan' : 'Two-page spread' }}</span>
+      </div>
+    </header>
 
-    <div class="mt-4 flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-hidden">
+    <div class="mt-3 flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-hidden">
       <p v-if="sourcePdfPreviewError" class="text-xs text-red-600">{{ sourcePdfPreviewError }}</p>
 
-      <div class="min-h-0 min-w-0 flex-1 overflow-hidden rounded border border-brand-900 bg-brand-700 p-1">
+      <div class="min-h-0 min-w-0 flex-1 overflow-hidden rounded border border-brand-200">
         <BinarizedPdfPreview :pdf-url="pdfUrl" :dpi="dpi" :threshold="threshold" :display-name="displayName"
           :page-masks="pageMasks" :masks-disabled="isUploading || hasActiveOcrJob"
           @update:page-masks="emit('update:pageMasks', $event)" />

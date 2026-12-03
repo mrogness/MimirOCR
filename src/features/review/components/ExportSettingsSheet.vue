@@ -3,6 +3,7 @@
  * @file Collect PDF layout and normalization choices and emit export requests.
  */
 import { onBeforeUnmount, watch } from 'vue'
+import PageLayoutSelect from '../../../shared/components/PageLayoutSelect.vue'
 
 const props = defineProps({
   /** Whether the export settings sheet is visible. */
@@ -104,6 +105,7 @@ onBeforeUnmount(() => {
           <!-- Only the settings body scrolls when the dialog is taller than the window. -->
           <div class="min-h-0 flex-1 overflow-y-auto px-6 py-5">
             <div class="space-y-7">
+              <PageLayoutSelect v-model="settings.spread_mode" :disabled="isExporting" />
               <fieldset>
                 <legend
                   class="mb-3 text-xs font-semibold uppercase tracking-wide text-brand-600"
