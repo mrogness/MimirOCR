@@ -130,6 +130,7 @@ export function useProjectsView({ route, router, backendFetch }) {
     strictTopToBottom: uploadActions.strictTopToBottom,
     ijDisambiguation: uploadActions.ijDisambiguation,
     spreadMode: uploadActions.spreadMode,
+    pageMasks: uploadActions.pageMasks,
     ocrPhase: runtime.ocrPhase,
     ocrProgress: runtime.ocrProgress,
     currentJobId: runtime.currentJobId,

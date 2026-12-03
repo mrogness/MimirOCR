@@ -35,6 +35,7 @@ const {
   strictTopToBottom,
   ijDisambiguation,
   spreadMode,
+  pageMasks,
   ocrPhase,
   ocrProgress,
   currentJobId,
@@ -243,6 +244,7 @@ onBeforeUnmount(() => {
               <PdfSelectionPreview
                 v-if="hasActivePdfPreview"
                 :pdf-url="activePdfPreviewUrl"
+                v-model:page-masks="pageMasks"
                 :dpi="dpiInput"
                 :threshold="thresholdInput"
                 :display-name="activePdfDisplayName"
