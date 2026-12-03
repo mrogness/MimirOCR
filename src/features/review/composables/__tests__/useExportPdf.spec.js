@@ -1,7 +1,7 @@
 import { ref } from 'vue'
 import { beforeEach, afterEach, vi } from 'vitest'
 import { useExportPdf } from '../useExportPdf'
-import { saveProjectSettings } from '../../../../shared/services/appSettings'
+import { getProjectSettings, saveProjectSettings } from '../../../../shared/services/appSettings'
 import { deferred, jsonResponse, stubObjectUrls } from '../../../../test/helpers'
 
 describe('export downloads', () => {
@@ -41,6 +41,32 @@ describe('export downloads', () => {
     expect(api.showExportSettings.value).toBe(false)
     expect(api.exportSuccessMessage.value).toContain('book.pdf')
     expect(api.isExporting.value).toBe(false)
+  })
+
+  it('saves changes from export immediately and sends the visible choice', async () => {
+    const api = useExportPdf({ projectId: ref(7), backendFetch })
+    api.exportSettings.value.spread_mode = 'single'
+    expect(getProjectSettings(7).spreadMode).toBe('single')
+    await api.exportProjectPdf()
+    const url = new URL(backendFetch.mock.calls[0][0], 'http://localhost')
+    expect(url.searchParams.get('spread_mode')).toBe('single')
+    saveProjectSettings(7, { spreadMode: 'split-spread' })
+    expect(api.exportSettings.value.spread_mode).toBe('split-spread')
+  })
+
+  it('follows project changes without copying one project layout into another', () => {
+    saveProjectSettings(7, { spreadMode: 'single' })
+    const projectId = ref(7)
+    const api = useExportPdf({ projectId, backendFetch })
+    expect(api.exportSettings.value.spread_mode).toBe('single')
+    projectId.value = 8
+    expect(api.exportSettings.value.spread_mode).toBe('split-spread')
+    api.exportSettings.value.spread_mode = 'single'
+    expect(getProjectSettings(8).spreadMode).toBe('single')
+    api.exportSettings.value.spread_mode = 'split-spread'
+    projectId.value = 7
+    expect(api.exportSettings.value.spread_mode).toBe('single')
+    expect(getProjectSettings(8).spreadMode).toBe('split-spread')
   })
 
   it.each([

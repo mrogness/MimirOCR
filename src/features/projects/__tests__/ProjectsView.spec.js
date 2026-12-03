@@ -1,4 +1,5 @@
 import { mount, flushPromises } from '@vue/test-utils'
+import { ref } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { beforeEach, afterEach, vi } from 'vitest'
 import { jsonResponse, stubObjectUrls } from '../../../test/helpers'
@@ -9,6 +10,8 @@ vi.mock('../components/BinarizedPdfPreview.vue', () => ({ default: { template: '
 import { backendFetch } from '../../../shared/services/backend'
 import { useBackendRuntime } from '../../../shared/composables/useBackendRuntime'
 import ProjectsView from '../ProjectsView.vue'
+import { useExportPdf } from '../../review/composables/useExportPdf'
+import { getProjectSettings } from '../../../shared/services/appSettings'
 
 describe('project upload and OCR workflow', () => {
   let wrapper, router, started, completed, failUpload
@@ -49,7 +52,7 @@ describe('project upload and OCR workflow', () => {
       { path: '/', name: 'home', component: { template: '<div />' } },
     ] })
     await router.push('/projects/7')
-    wrapper = mount({ template: '<RouterView />' }, { global: { plugins: [router] } })
+    wrapper = mount({ template: '<RouterView />' }, { attachTo: document.body, global: { plugins: [router] } })
     await flushPromises()
     await vi.advanceTimersByTimeAsync(0)
     const fileInput = wrapper.get('input[type="file"]')
@@ -58,6 +61,34 @@ describe('project upload and OCR workflow', () => {
     await flushPromises()
   })
   afterEach(() => { wrapper.unmount(); vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals() })
+
+  it('collapses setup after selection and reopens without replacing the preview', async () => {
+    const settings = wrapper.get('#project-settings-panel')
+    const preview = wrapper.getComponent({ name: 'PdfSelectionPreview' }).element
+    expect(settings.isVisible()).toBe(false)
+    expect(wrapper.get('[aria-label="Expand project settings"]').attributes('aria-expanded')).toBe('false')
+    await wrapper.get('[aria-label="Expand project settings"]').trigger('click')
+    expect(settings.isVisible()).toBe(true)
+    await wrapper.getComponent({ name: 'OcrSettingsPanel' }).find('input[type="number"]').setValue('400')
+    await settings.trigger('keydown', { key: 'Escape' })
+    expect(settings.isVisible()).toBe(false)
+    expect(wrapper.getComponent({ name: 'PdfSelectionPreview' }).element).toBe(preview)
+    await wrapper.get('[aria-label="Expand project settings"]').trigger('click')
+    expect(wrapper.getComponent({ name: 'OcrSettingsPanel' }).find('input[type="number"]').element.value).toBe('400')
+  })
+
+  it('synchronizes source page layout between project controls and export state', async () => {
+    const exportApi = useExportPdf({ projectId: ref(7), backendFetch })
+    await wrapper.get('[aria-label="Expand project settings"]').trigger('click')
+    const sourceLayout = wrapper.get('select')
+    await sourceLayout.setValue('single')
+    expect(exportApi.exportSettings.value.spread_mode).toBe('single')
+    expect(getProjectSettings(7).spreadMode).toBe('single')
+    exportApi.exportSettings.value.spread_mode = 'split-spread'
+    await flushPromises()
+    expect(sourceLayout.element.value).toBe('split-spread')
+    expect(wrapper.getComponent({ name: 'PdfSelectionPreview' }).props('spreadMode')).toBe('split-spread')
+  })
 
   it('submits the selected file, shows progress and enables navigation to review on completion', async () => {
     const submit = button('Submit and Process')

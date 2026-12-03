@@ -1,6 +1,15 @@
 import { applyBrandTheme, getProjectSettings, getSavedBrandTheme, saveBrandTheme, saveProjectSettings } from '../appSettings'
+import { ref } from 'vue'
+import { useProjectSpreadMode } from '../appSettings'
 
 describe('persisted application settings', () => {
+  it('refreshes layout readers when another app window changes the project setting', () => {
+    const mode = useProjectSpreadMode(ref(7))
+    expect(mode.value).toBe('split-spread')
+    localStorage.setItem('mimir.projectSettings.7', JSON.stringify({ spreadMode: 'single' }))
+    window.dispatchEvent(new StorageEvent('storage', { key: 'mimir.projectSettings.7' }))
+    expect(mode.value).toBe('single')
+  })
   it('normalizes and applies a theme', () => {
     expect(saveBrandTheme(' TEAL ')).toBe('teal')
     expect(getSavedBrandTheme()).toBe('teal')

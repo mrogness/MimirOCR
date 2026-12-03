@@ -4,7 +4,7 @@
  */
 import { ref } from 'vue'
 
-import { getProjectSettings } from '../../../shared/services/appSettings'
+import { useProjectSpreadMode } from '../../../shared/services/appSettings'
 
 /**
  * Create export-dialog state and download actions for the selected project.
@@ -12,6 +12,7 @@ import { getProjectSettings } from '../../../shared/services/appSettings'
  * @returns {object} Export settings, busy/error feedback, and PDF/training-data actions.
  */
 export function useExportPdf({ projectId, backendFetch, beforeExport = async () => {} }) {
+  const spreadMode = useProjectSpreadMode(projectId)
   const isExporting = ref(false)
   const showExportSettings = ref(false)
   const exportErrorMessage = ref('')
@@ -22,7 +23,8 @@ export function useExportPdf({ projectId, backendFetch, beforeExport = async () 
     font_size: 12,
     line_spacing: 1.35,
     margin_in: 0.8,
-    spread_mode: 'split-spread',
+    get spread_mode() { return spreadMode.value },
+    set spread_mode(value) { spreadMode.value = value },
     join_historical_line_breaks: true,
     normalize_low_double_quote: true,
     normalize_long_s: true,
@@ -123,7 +125,6 @@ export function useExportPdf({ projectId, backendFetch, beforeExport = async () 
       await beforeExport()
       const query = new URLSearchParams({
         ...exportSettings.value,
-        spread_mode: getProjectSettings(projectId.value).spreadMode,
         font_size: String(Number(exportSettings.value.font_size)),
         line_spacing: String(Number(exportSettings.value.line_spacing)),
         margin_in: String(Number(exportSettings.value.margin_in)),
