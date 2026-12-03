@@ -24,6 +24,8 @@ def prepare_pages(
     pages: List[Page] = []
     with fitz.open(project.source_path) as doc:
         total_pages = doc.page_count
+        if any(number > total_pages for number in config.ingestion.page_masks.pages):
+            raise ValueError("OCR mask override refers to a page outside this PDF")
 
         for page_num in range(total_pages):
             fitz_page = doc[page_num]

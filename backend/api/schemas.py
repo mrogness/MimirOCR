@@ -7,6 +7,7 @@ from datetime import datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+from backend.domain.ocr_masks import OcrMasks
 
 
 class ProjectBase(BaseModel):
@@ -154,6 +155,7 @@ class OCRConfigOverride(BaseModel):
     ocr_model_path: str | None = None
     strict_top_to_bottom: bool | None = None
     disambiguate_ij: bool | None = None
+    page_masks: OcrMasks | None = None
 
 
 class OcrJobStartRequest(BaseModel):
