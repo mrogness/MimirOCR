@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import asdict, fields, replace
 import logging
 import os
+from time import perf_counter
 from typing import Any, Iterable, TYPE_CHECKING
 
 from backend.domain.line import Line
@@ -12,6 +13,7 @@ from backend.domain.project_config import ProjectConfig
 from backend.pipeline.masking import iter_ocr_regions
 from backend.workers.segmenter.reading_order import _bbox_from_meta, _sort_lines_within_regions
 from backend.workers.segmenter.extraction import extract_valid_lines
+from backend.workers.segmenter.region_context import add_region_context
 
 logger = logging.getLogger(__name__)
 REGION_PADDING = 16
@@ -78,6 +80,7 @@ def segment(page: Page, config: ProjectConfig, model: SegmentationTaskModel) -> 
     )
 
     skipped_lines = []
+    region_timings = []
 
     def polygons():
         # Isolate explicit regions before detection, so a line cannot bridge
@@ -85,19 +88,26 @@ def segment(page: Page, config: ProjectConfig, model: SegmentationTaskModel) -> 
         for image, dx, dy, region_index in iter_ocr_regions(source_image, mask):
             if (mask.include or mask.exclude) and image.convert("L").getextrema() == (255, 255):
                 continue
-            # Tight ROI edges leave the polygonizer little white margin. Padding
-            # is detection context only; extraction remains clipped to the ROI.
+            # Preserve page-scale text on the model's fixed input axes. A tiny
+            # crop must not be magnified to the default model's 1800px height.
+            # White context is excluded from line extraction below.
             width, height = image.size
             padding = REGION_PADDING if region_index is not None else 0
             if padding:
-                image = ImageOps.expand(image, border=padding, fill="white")
+                image = add_region_context(image, source_image.size, model, padding)
             content_box = (padding, padding, padding + width, padding + height)
+            context = f"Page {page.page_number + 1}, region {region_index or 'full page'}"
+            logger.info("%s: starting prediction; crop=%sx%s canvas=%sx%s", context, width, height, *image.size)
+            started = perf_counter()
             seg = model.predict(im=image, config=inference)
+            inference_seconds = perf_counter() - started
             if not isinstance(seg, Segmentation):
                 raise TypeError(f"Kraken 7 must return Segmentation, got: {type(seg).__name__}")
             seg = _ordered_segmentation(seg, config.segmentation.strict_top_to_bottom)
             inv_img = ImageOps.invert(image.convert("L"))
-            context = f"Page {page.page_number + 1}, region {region_index or 'full page'}"
+            logger.info("%s: prediction finished in %.2fs; %d detections", context, inference_seconds, len(seg.lines))
+            extraction_started = perf_counter()
+            extracted_lines = 0
 
             def on_skip(line, reason):
                 detail = {"region": region_index, "line_id": str(getattr(line, "id", "?")), "reason": reason}
@@ -108,7 +118,18 @@ def segment(page: Page, config: ProjectConfig, model: SegmentationTaskModel) -> 
                 inv_img, seg, content_box=content_box, extractor=extract_polygons,
                 strict=config.segmentation.seg_raises_error, context=context, on_skip=on_skip,
             ):
+                extracted_lines += 1
                 yield line_img, _translate_line(meta, dx - padding, dy - padding), region_index
+            extraction_seconds = perf_counter() - extraction_started
+            region_timings.append({
+                "region": region_index,
+                "crop_size": [width, height],
+                "canvas_size": list(image.size),
+                "inference_seconds": round(inference_seconds, 3),
+                "extraction_seconds": round(extraction_seconds, 3),
+                "line_count": extracted_lines,
+            })
+            logger.info("%s: extracted %d lines in %.2fs", context, extracted_lines, extraction_seconds)
 
     lines_dir = os.path.join(config.temp_dir, "lines", page.id)
     os.makedirs(lines_dir, exist_ok=True)
@@ -123,6 +144,7 @@ def segment(page: Page, config: ProjectConfig, model: SegmentationTaskModel) -> 
         "text_region_count": len(mask.include),
         "skipped_line_count": len(skipped_lines),
         "skipped_lines": skipped_lines,
+        "region_timings": region_timings,
     }
     return page
 

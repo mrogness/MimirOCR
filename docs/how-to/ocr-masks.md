@@ -122,14 +122,26 @@ JSON. SQLite review page IDs are not used to identify overrides.
 
 ## Manual check
 
-Region crops receive a small white margin for detection. Line geometry is then
-clipped back to the selected area, so the margin cannot add text outside it.
+Region crops receive white context that preserves the source page's extent on
+the model's fixed input axes, plus a small margin. The default Kraken model
+resizes its input to 1800 pixels high: feeding it a short heading crop directly
+would magnify the heading and could create an extremely wide, slow model input.
+Keeping the page's height as white context prevents that magnification; cropped
+widths can still reduce the work. Each nonempty text region is segmented
+independently, so several regions can still take longer than one whole-page
+pass. Page-specific masks do not affect the other pages' inputs.
+Line geometry is clipped back to the selected area, so context cannot add text
+outside it.
 Invalid baselines (including lengths below Kraken's five-pixel minimum), missing
 polygons, and degenerate boundaries are logged and skipped individually in the
 default tolerant mode. Later valid lines and regions keep their reading order.
 The job's `project.json` records each page's `segmentation.skipped_lines` and
 `skipped_line_count` for checking results. Strict `seg_raises_error` mode raises
 with page, region, and detection context; unexpected errors still propagate.
+Each page also records `segmentation.region_timings` with crop/canvas sizes,
+prediction duration, extraction/write duration, and line count. The segmenter
+worker logs region starts and completions; worker failures/timeouts include the
+log tail to identify the page and region that stalled.
 
 - Draw two newspaper columns, record the right column before the left, and verify
   the transcript, review list, and both PDF exports follow the saved sequence.

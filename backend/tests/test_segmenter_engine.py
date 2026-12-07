@@ -276,8 +276,9 @@ def test_explicit_regions_keep_order_geometry_and_pdf_order(
 
     kraken_api["kraken.lib.segmentation"].extract_polygons = extract_polygons
     page = Page(id="ordered", page_number=0, image_path=str(source), width=200, height=100)
-    result = engine.segment(page, config, SimpleNamespace(predict=predict))
-    assert seen == [(112, 112), (112, 112)]
+    model = SimpleNamespace(predict=predict, seg_models=[SimpleNamespace(input=(1, 3, 1800, 0))])
+    result = engine.segment(page, config, model)
+    assert seen == [(112, 132), (112, 132)]
     assert [item.baseline_info["text_region"] for item in result.lines] == [1, 1, 2, 2]
     assert [item.baseline_info["source_order"] for item in result.lines] == [1, 2, 3, 4]
     assert [item.bbox["x_min"] for item in result.lines] == [130, 130, 10, 10]
@@ -405,3 +406,46 @@ def test_bbox_geometry_and_exact_five_pixel_baselines_remain_supported():
     detection = line("five", 5, 5)
     detection.baseline = [(5, 13), (10, 13)]
     assert prepare_line(detection, (0, 0, 100, 100)).baseline == [(5, 13), (10, 13)]
+
+
+def test_three_regions_on_first_page_keep_page_scale_and_leave_other_pages_unchanged(kraken_api, tmp_path, caplog):
+    """A short heading above two columns must not become an enormous 1800px-tall crop."""
+    from backend.domain.ocr_masks import OcrMasks
+    from backend.pipeline.artifacts import _page_payload
+
+    source = tmp_path / "three-page-source.png"
+    Image.new("RGB", (400, 600), "black").save(source)
+    config = ProjectConfig(temp_dir=str(tmp_path / "crops"))
+    config.ingestion.page_masks = OcrMasks.model_validate({"pages": {"1": {"include": [
+        {"x0": .05, "y0": .05, "x1": .95, "y1": .1},
+        {"x0": .05, "y0": .2, "x1": .45, "y1": .95},
+        {"x0": .55, "y0": .2, "x1": .95, "y1": .95},
+    ]}}})
+    seen = []
+
+    def predict(*, im, config):
+        seen.append(im.size)
+        # The default model fixes input height at 1800; bound the resulting width.
+        assert 1800 * im.width / im.height <= 1200
+        return Segmentation(lines=[line("valid", 26, 26)])
+
+    def extractor(image, bounds):
+        for detection in bounds.lines:
+            yield image.crop((26, 26, 46, 36)), detection
+
+    kraken_api["kraken.lib.segmentation"].extract_polygons = extractor
+    model = SimpleNamespace(predict=predict, seg_models=[SimpleNamespace(input=(1, 3, 1800, 0))])
+    caplog.set_level("INFO", logger=engine.__name__)
+    results = [engine.segment(Page(id=f"page-{number}", page_number=number, image_path=str(source)), config, model)
+               for number in range(3)]
+    assert seen == [(392, 632), (192, 632), (191, 632), (400, 600), (400, 600)]
+    assert [len(page.lines) for page in results] == [3, 1, 1]
+    assert [item.baseline_info["text_region"] for item in results[0].lines] == [1, 2, 3]
+    assert all("text_region" not in page.lines[0].baseline_info for page in results[1:])
+    first = results[0].lines[0]
+    assert first.bbox == {"x_min": 30, "y_min": 40, "x_max": 50, "y_max": 50}
+    timings = _page_payload(results[0])["segmentation"]["region_timings"]
+    assert [entry["canvas_size"] for entry in timings] == [list(size) for size in seen[:3]]
+    assert all(entry["inference_seconds"] >= 0 and entry["extraction_seconds"] >= 0 for entry in timings)
+    assert "Page 1, region 1: starting prediction" in caplog.text
+    assert "Page 1, region 3: extracted 1 lines" in caplog.text
