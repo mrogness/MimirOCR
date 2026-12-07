@@ -65,15 +65,36 @@ const sourcePdfPreviewError = ref('')
 
 const activePdfPreviewUrl = computed(() => selectedPdfPreviewUrl.value || sourcePdfPreviewUrl.value)
 const hasActivePdfPreview = computed(() => Boolean(String(activePdfPreviewUrl.value || '').trim()))
-const showProgressSection = computed(() => currentJobId.value || ocrPhase.value !== 'idle' || canOpenReview.value)
-const settingsOpen = ref(true)
+const hasOcrProgress = computed(() => Boolean(currentJobId.value || ocrPhase.value !== 'idle' || canOpenReview.value))
+const activePanel = ref('settings')
+const settingsOpen = computed(() => activePanel.value === 'settings')
+const progressOpen = computed(() => activePanel.value === 'progress')
 const settingsToggle = ref(null)
+const progressToggle = ref(null)
 
-/** Close the disclosure without leaving keyboard focus inside hidden settings. */
-function closeProjectSettings() {
-  settingsOpen.value = false
-  nextTick(() => settingsToggle.value?.focus())
+/** Close the drawer and return keyboard focus to its disclosure button. */
+function closeSidebarPanel() {
+  const toggle = progressOpen.value ? progressToggle : settingsToggle
+  activePanel.value = null
+  nextTick(() => toggle.value?.focus())
 }
+
+/** Show submission feedback immediately, including validation and upload failures. */
+function submitOcrJob() {
+  activePanel.value = 'progress'
+  nextTick(() => progressToggle.value?.focus())
+  return uploadPdfAndStartOcr()
+}
+
+// Choose the initial panel once per loaded project; polling must not override manual switches.
+watch(() => project.value?.id, (id) => {
+  activePanel.value = id && hasOcrProgress.value ? 'progress' : 'settings'
+}, { immediate: true })
+
+// Recovery can finish after the project has rendered, even without saved run metadata.
+watch(currentJobId, (id, previousId) => {
+  if (id && !previousId && !isUploading.value) activePanel.value = 'progress'
+})
 
 /**
  * Remove a supported upload UUID/project prefix from a filename while preserving ordinary
@@ -205,24 +226,36 @@ onBeforeUnmount(() => {
       <div class="flex min-h-0 flex-1 flex-col gap-4">
         <div class="min-h-0 flex-1 overflow-hidden">
           <div class="relative flex h-full min-h-0 min-w-0 overflow-hidden rounded-lg border border-brand-200 bg-white">
-            <button v-if="settingsOpen && hasActivePdfPreview" type="button"
-              aria-label="Close project settings backdrop" tabindex="-1"
-              class="absolute inset-0 z-10 bg-brand-950/15" @click="closeProjectSettings" />
+            <button v-if="activePanel && hasActivePdfPreview" type="button"
+              :aria-label="settingsOpen ? 'Close project settings backdrop' : 'Close OCR progress backdrop'" tabindex="-1"
+              class="absolute inset-0 z-10 bg-brand-950/15" @click="closeSidebarPanel" />
 
-            <aside :class="settingsOpen ? 'w-[min(25rem,100%)] bg-white shadow-xl' : 'w-14 bg-brand-50'"
+            <aside :class="activePanel ? 'w-[min(25rem,100%)] bg-white shadow-xl' : 'w-14 bg-brand-50'"
               class="absolute inset-y-0 left-0 z-20 flex min-h-0 overflow-hidden border-r border-brand-200"
-              @keydown.esc.stop.prevent="closeProjectSettings">
+              @keydown.esc.stop.prevent="closeSidebarPanel">
               <div class="flex w-14 shrink-0 flex-col items-center gap-2 border-r border-brand-200 bg-brand-50 py-3">
                 <button ref="settingsToggle" type="button" :aria-expanded="settingsOpen" aria-controls="project-settings-panel"
                   :aria-label="settingsOpen ? 'Collapse project settings' : 'Expand project settings'"
                   :title="settingsOpen ? 'Collapse project settings' : 'Expand project settings'"
+                  :class="settingsOpen ? 'bg-brand-200' : ''"
                   class="flex h-10 w-10 items-center justify-center rounded-md text-brand-700 hover:bg-brand-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
-                  @click="settingsOpen ? closeProjectSettings() : settingsOpen = true">
+                  @click="settingsOpen ? closeSidebarPanel() : activePanel = 'settings'">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" class="h-6 w-6" aria-hidden="true">
                     <path d="M4 7h16M4 17h16M9 4v6M15 14v6" />
                   </svg>
                 </button>
                 <span class="text-[10px] font-medium text-brand-600">Settings</span>
+                <button ref="progressToggle" type="button" :aria-expanded="progressOpen" aria-controls="project-progress-panel"
+                  :aria-label="progressOpen ? 'Collapse OCR progress' : 'Expand OCR progress'"
+                  :title="progressOpen ? 'Collapse OCR progress' : 'Expand OCR progress'"
+                  :class="progressOpen ? 'bg-brand-200' : ''"
+                  class="mt-3 flex h-10 w-10 items-center justify-center rounded-md text-brand-700 hover:bg-brand-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+                  @click="progressOpen ? closeSidebarPanel() : activePanel = 'progress'">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" class="h-6 w-6" aria-hidden="true">
+                    <path d="M4 19V5M4 19h16M8 15v-4M13 15V8M18 15V5" />
+                  </svg>
+                </button>
+                <span class="text-[10px] font-medium text-brand-600">Progress</span>
               </div>
               <section id="project-settings-panel" v-show="settingsOpen" aria-label="Project settings"
                 class="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -259,7 +292,28 @@ onBeforeUnmount(() => {
                 </div>
                 <footer class="shrink-0 border-t border-brand-200 p-4">
                   <button type="button" class="w-full rounded-md bg-brand-700 px-3 py-2 text-sm font-semibold text-white hover:bg-brand-800"
-                    @click="closeProjectSettings">Back to preview</button>
+                    @click="closeSidebarPanel">Back to preview</button>
+                </footer>
+              </section>
+              <section id="project-progress-panel" v-show="progressOpen" aria-label="OCR progress"
+                class="flex min-h-0 min-w-0 flex-1 flex-col">
+                <OcrProgressPanel
+                  :recovered-run-notice="recoveredRunNotice"
+                  :elapsed-display="elapsedDisplay"
+                  :ocr-progress="ocrProgress"
+                  :ocr-phase="ocrPhase"
+                  :is-submitting="isUploading"
+                  :error="uploadError"
+                  :total-pages="totalPagesCounter"
+                  :rasterized-pages="rasterizedPagesCounter"
+                  :segmented-pages="segmentedPagesCounter"
+                  :ocr-pages="ocrPagesCounter"
+                  :can-open-review="canOpenReview"
+                  @open-review="openReviewView"
+                />
+                <footer class="shrink-0 border-t border-brand-200 p-4">
+                  <button type="button" class="w-full rounded-md border border-brand-300 px-3 py-2 text-sm font-semibold text-brand-700 hover:bg-brand-100"
+                    @click="closeSidebarPanel">Back to preview</button>
                 </footer>
               </section>
             </aside>
@@ -280,30 +334,18 @@ onBeforeUnmount(() => {
                 :backend-connection="backendConnection"
                 :active-job-message="activeJobMessage"
                 :upload-error="uploadError"
-                @submit="uploadPdfAndStartOcr"
+                @submit="submitOcrJob"
               />
               <div v-if="!hasActivePdfPreview" class="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
                 <h2 class="text-lg font-semibold text-brand-800">Choose a PDF to begin</h2>
                 <p class="max-w-sm text-sm leading-6 text-brand-500">Select your document in project settings, then use the preview to set its OCR area.</p>
                 <button type="button" class="rounded-md border border-brand-300 px-4 py-2 text-sm font-medium text-brand-800 hover:bg-brand-50"
-                  @click="settingsOpen = true">Open project settings</button>
+                  @click="activePanel = 'settings'">Open project settings</button>
               </div>
             </div>
           </div>
         </div>
 
-        <OcrProgressPanel
-          v-if="showProgressSection"
-          :recovered-run-notice="recoveredRunNotice"
-          :elapsed-display="elapsedDisplay"
-          :ocr-progress="ocrProgress"
-          :total-pages="totalPagesCounter"
-          :rasterized-pages="rasterizedPagesCounter"
-          :segmented-pages="segmentedPagesCounter"
-          :ocr-pages="ocrPagesCounter"
-          :can-open-review="canOpenReview"
-          @open-review="openReviewView"
-        />
       </div>
     </template>
   </div>

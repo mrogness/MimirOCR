@@ -76,6 +76,7 @@ def _page_payload(page: Page) -> dict:
         "width": page.width,
         "height": page.height,
         "confidence": page.confidence,
+        "segmentation": page.metadata.get("segmentation", {}),
         "text": _page_text(page),
         "lines": [_line_payload(line) for line in _ordered_lines(page)],
     }

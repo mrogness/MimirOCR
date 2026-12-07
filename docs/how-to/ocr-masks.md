@@ -1,11 +1,18 @@
 # Select the OCR area
 
-Project settings stay open when a PDF is selected or uploaded. Collapse them
+Project settings stay open when a PDF is selected. Collapse them
 manually using the **Settings** rail on the left. Use that rail to reopen the
 panel for changing the source file,
 processing options, or project name. **Back to preview**, Escape, or clicking
 outside the panel closes it. The preview stays mounted, preserving its selected
-page, zoom, and mask edits while settings are opened and closed.
+page, zoom, and mask edits while sidebar panels are opened and closed.
+
+The **Progress** rail opens a second panel with OCR progress, elapsed time, page
+counts, errors, and **Open Output Review**. **Submit and Process** opens it
+immediately. Reopening a project with a previous run also opens Progress, making
+completed output available for review without submitting again. Active jobs
+reconnect there automatically. Switch between Settings and Progress or collapse
+either panel; ordinary progress updates keep your chosen panel open.
 
 Page navigation stays in the preview's top-right bar, followed by zoom controls
 to its right. Binarization and **OCR area** controls are grouped in a scrollable
@@ -114,6 +121,15 @@ The configuration also travels in worker initialization and the exported project
 JSON. SQLite review page IDs are not used to identify overrides.
 
 ## Manual check
+
+Region crops receive a small white margin for detection. Line geometry is then
+clipped back to the selected area, so the margin cannot add text outside it.
+Invalid baselines (including lengths below Kraken's five-pixel minimum), missing
+polygons, and degenerate boundaries are logged and skipped individually in the
+default tolerant mode. Later valid lines and regions keep their reading order.
+The job's `project.json` records each page's `segmentation.skipped_lines` and
+`skipped_line_count` for checking results. Strict `seg_raises_error` mode raises
+with page, region, and detection context; unexpected errors still propagate.
 
 - Draw two newspaper columns, record the right column before the left, and verify
   the transcript, review list, and both PDF exports follow the saved sequence.

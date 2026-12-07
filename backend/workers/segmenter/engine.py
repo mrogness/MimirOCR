@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, fields, replace
+import logging
 import os
 from typing import Any, Iterable, TYPE_CHECKING
 
@@ -10,6 +11,10 @@ from backend.domain.page import Page
 from backend.domain.project_config import ProjectConfig
 from backend.pipeline.masking import iter_ocr_regions
 from backend.workers.segmenter.reading_order import _bbox_from_meta, _sort_lines_within_regions
+from backend.workers.segmenter.extraction import extract_valid_lines
+
+logger = logging.getLogger(__name__)
+REGION_PADDING = 16
 
 if TYPE_CHECKING:
     from kraken.containers import Segmentation
@@ -72,19 +77,38 @@ def segment(page: Page, config: ProjectConfig, model: SegmentationTaskModel) -> 
         raise_on_error=config.segmentation.seg_raises_error,
     )
 
+    skipped_lines = []
+
     def polygons():
         # Isolate explicit regions before detection, so a line cannot bridge
         # newspaper columns. Translate geometry back for full-page review.
         for image, dx, dy, region_index in iter_ocr_regions(source_image, mask):
             if (mask.include or mask.exclude) and image.convert("L").getextrema() == (255, 255):
                 continue
+            # Tight ROI edges leave the polygonizer little white margin. Padding
+            # is detection context only; extraction remains clipped to the ROI.
+            width, height = image.size
+            padding = REGION_PADDING if region_index is not None else 0
+            if padding:
+                image = ImageOps.expand(image, border=padding, fill="white")
+            content_box = (padding, padding, padding + width, padding + height)
             seg = model.predict(im=image, config=inference)
             if not isinstance(seg, Segmentation):
                 raise TypeError(f"Kraken 7 must return Segmentation, got: {type(seg).__name__}")
             seg = _ordered_segmentation(seg, config.segmentation.strict_top_to_bottom)
             inv_img = ImageOps.invert(image.convert("L"))
-            for line_img, meta in extract_polygons(inv_img, seg):
-                yield line_img, _translate_line(meta, dx, dy), region_index
+            context = f"Page {page.page_number + 1}, region {region_index or 'full page'}"
+
+            def on_skip(line, reason):
+                detail = {"region": region_index, "line_id": str(getattr(line, "id", "?")), "reason": reason}
+                skipped_lines.append(detail)
+                logger.warning("%s: skipping invalid detection %s: %s", context, detail["line_id"], reason)
+
+            for line_img, meta in extract_valid_lines(
+                inv_img, seg, content_box=content_box, extractor=extract_polygons,
+                strict=config.segmentation.seg_raises_error, context=context, on_skip=on_skip,
+            ):
+                yield line_img, _translate_line(meta, dx - padding, dy - padding), region_index
 
     lines_dir = os.path.join(config.temp_dir, "lines", page.id)
     os.makedirs(lines_dir, exist_ok=True)
@@ -97,6 +121,8 @@ def segment(page: Page, config: ProjectConfig, model: SegmentationTaskModel) -> 
         "line_count": len(page.lines),
         "lines_dir": lines_dir,
         "text_region_count": len(mask.include),
+        "skipped_line_count": len(skipped_lines),
+        "skipped_lines": skipped_lines,
     }
     return page
 

@@ -2,7 +2,7 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { ref } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { beforeEach, afterEach, vi } from 'vitest'
-import { jsonResponse, stubObjectUrls } from '../../../test/helpers'
+import { deferred, jsonResponse, stubObjectUrls } from '../../../test/helpers'
 
 vi.mock('../../../shared/services/backend', () => ({ backendFetch: vi.fn() }))
 // Canvas/PDF.js has its own pixel/orchestration suite. Keep the rest of the UI real.
@@ -98,7 +98,8 @@ describe('project upload and OCR workflow', () => {
     await flushPromises()
     const start = backendFetch.mock.calls.find(([path, init]) => path === '/ocr/projects/7/jobs' && init?.method === 'POST')
     expect(JSON.parse(start[1].body).config.binarization_threshold).toBe(205)
-    expect(wrapper.get('#project-settings-panel').isVisible()).toBe(true)
+    expect(wrapper.get('#project-settings-panel').isVisible()).toBe(false)
+    expect(wrapper.get('#project-progress-panel').isVisible()).toBe(true)
   })
 
   it('submits the selected file, shows progress and enables navigation to review on completion', async () => {
@@ -111,6 +112,8 @@ describe('project upload and OCR workflow', () => {
     const start = backendFetch.mock.calls.find(([path, init]) => path === '/ocr/projects/7/jobs' && init?.method === 'POST')
     expect(JSON.parse(start[1].body)).toMatchObject({ upload_id: 'upload', config: { dpi: 300, disambiguate_ij: true } })
     expect(wrapper.text()).toContain('45%')
+    expect(wrapper.get('#project-progress-panel').isVisible()).toBe(true)
+    expect(wrapper.get('#project-progress-panel [role="progressbar"]').attributes('aria-valuenow')).toBe('45')
     expect(button('Open Output Review').element.disabled).toBe(true)
     completed = true
     await vi.advanceTimersByTimeAsync(1200)
@@ -128,12 +131,96 @@ describe('project upload and OCR workflow', () => {
     await button('Submit and Process').trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('Storage unavailable')
+    expect(wrapper.get('#project-progress-panel [role="alert"]').text()).toContain('Storage unavailable')
     expect(started).toBe(false)
     expect(button('Submit and Process').element.disabled).toBe(false)
+    await wrapper.get('[aria-label="Collapse OCR progress"]').trigger('click')
+    expect(button('Submit and Process').isVisible()).toBe(true)
     failUpload = false
     await button('Submit and Process').trigger('click')
     await flushPromises()
     expect(started).toBe(true)
     expect(wrapper.text()).toContain('45%')
+  })
+
+  it('opens progress before upload finishes and supports collapsing and switching panels', async () => {
+    const pendingUpload = deferred()
+    const implementation = backendFetch.getMockImplementation()
+    backendFetch.mockImplementation((path, init) => path.endsWith('/upload-pdf')
+      ? pendingUpload.promise : implementation(path, init))
+    const preview = wrapper.getComponent({ name: 'PdfSelectionPreview' }).element
+    await button('Submit and Process').trigger('click')
+    await flushPromises()
+    expect(started).toBe(false)
+    expect(wrapper.get('#project-progress-panel').isVisible()).toBe(true)
+    expect(wrapper.get('#project-progress-panel [role="status"]').text()).toBe('Submitting document…')
+    await wrapper.get('#project-progress-panel').trigger('keydown', { key: 'Escape' })
+    expect(wrapper.get('#project-progress-panel').isVisible()).toBe(false)
+    expect(document.activeElement).toBe(wrapper.get('[aria-label="Expand OCR progress"]').element)
+    await wrapper.get('[aria-label="Expand OCR progress"]').trigger('click')
+    expect(wrapper.get('#project-progress-panel').isVisible()).toBe(true)
+    await wrapper.get('[aria-label="Expand project settings"]').trigger('click')
+    expect(wrapper.get('#project-progress-panel').isVisible()).toBe(false)
+    expect(wrapper.get('#project-settings-panel').isVisible()).toBe(true)
+    expect(wrapper.getComponent({ name: 'PdfSelectionPreview' }).element).toBe(preview)
+    pendingUpload.resolve(jsonResponse({ upload_id: 'upload', filename: 'book.pdf' }))
+    await flushPromises()
+    // Submission completion and job polling preserve the user's later panel choice.
+    await vi.advanceTimersByTimeAsync(1200)
+    await flushPromises()
+    expect(wrapper.get('#project-settings-panel').isVisible()).toBe(true)
+    await wrapper.get('[aria-label="Expand OCR progress"]').trigger('click')
+    expect(wrapper.get('#project-progress-panel').text()).toContain('45%')
+  })
+
+  it('opens completed output immediately on reentry without a retained job or selected PDF', async () => {
+    await router.push('/')
+    await flushPromises()
+    completed = true
+    // No job exists in memory: the saved project summary is sufficient.
+    await router.push('/projects/7')
+    await flushPromises()
+    expect(wrapper.findComponent({ name: 'PdfSelectionPreview' }).exists()).toBe(false)
+    expect(wrapper.get('#project-settings-panel').isVisible()).toBe(false)
+    expect(wrapper.get('#project-progress-panel').isVisible()).toBe(true)
+    expect(wrapper.get('#project-progress-panel').text()).toContain('OCR complete')
+    expect(button('Open Output Review').element.disabled).toBe(false)
+    await button('Open Output Review').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.name).toBe('projectReview')
+  })
+
+  it('reopens progress for an active job and respects manual settings edits through completion', async () => {
+    await button('Submit and Process').trigger('click')
+    await flushPromises()
+    await router.push('/')
+    await flushPromises()
+    await router.push('/projects/7')
+    await flushPromises()
+    expect(wrapper.get('#project-progress-panel').isVisible()).toBe(true)
+    await wrapper.get('[aria-label="Expand project settings"]').trigger('click')
+    completed = true
+    await vi.advanceTimersByTimeAsync(1200)
+    await flushPromises()
+    expect(wrapper.get('#project-settings-panel').isVisible()).toBe(true)
+    await wrapper.get('[aria-label="Expand OCR progress"]').trigger('click')
+    expect(wrapper.get('#project-progress-panel').text()).toContain('100%')
+    expect(button('Open Output Review').element.disabled).toBe(false)
+  })
+
+  it('opens progress after a delayed active-job recovery without saved status', async () => {
+    const recovery = deferred()
+    const implementation = backendFetch.getMockImplementation()
+    backendFetch.mockImplementation((path, init) => path === '/ocr/projects/7/jobs'
+      ? recovery.promise : implementation(path, init))
+    await router.push('/')
+    await flushPromises()
+    await router.push('/projects/7')
+    await flushPromises()
+    expect(wrapper.get('#project-settings-panel').isVisible()).toBe(true)
+    recovery.resolve(jsonResponse({ jobs: [{ job_id: 'recovered', status: 'running', phase: 'ocr', progress: 32 }] }))
+    await flushPromises()
+    expect(wrapper.get('#project-progress-panel').isVisible()).toBe(true)
+    expect(wrapper.get('#project-progress-panel').text()).toContain('32%')
   })
 })

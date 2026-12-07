@@ -267,16 +267,17 @@ def test_explicit_regions_keep_order_geometry_and_pdf_order(
 
     def predict(*, im, config):
         seen.append(im.size)
-        return Segmentation(lines=[line("bottom", 10, 40), line("top", 10, 10)], line_orders=[[1, 0]])
+        return Segmentation(lines=[line("bottom", 26, 56), line("top", 26, 26)], line_orders=[[1, 0]])
 
     def extract_polygons(im, bounds):
         for item in bounds.lines:
-            yield im.crop((10, item.boundary[0][1], 30, item.boundary[0][1] + 10)), item
+            x, y = item.boundary[0]
+            yield im.crop((x, y, x + 20, y + 10)), item
 
     kraken_api["kraken.lib.segmentation"].extract_polygons = extract_polygons
     page = Page(id="ordered", page_number=0, image_path=str(source), width=200, height=100)
     result = engine.segment(page, config, SimpleNamespace(predict=predict))
-    assert seen == [(80, 80), (80, 80)]
+    assert seen == [(112, 112), (112, 112)]
     assert [item.baseline_info["text_region"] for item in result.lines] == [1, 1, 2, 2]
     assert [item.baseline_info["source_order"] for item in result.lines] == [1, 2, 3, 4]
     assert [item.bbox["x_min"] for item in result.lines] == [130, 130, 10, 10]
@@ -297,3 +298,110 @@ def test_explicit_regions_keep_order_geometry_and_pdf_order(
         with fitz.open(stream=artifact.buffer.getvalue(), filetype="pdf") as document:
             text = " ".join(page.get_text() for page in document)
             assert [text.index(word) for word in expected] == sorted(text.index(word) for word in expected)
+
+
+@pytest.mark.parametrize("bad_geometry", [
+    {"baseline": None}, {"baseline": []}, {"baseline": [(5, 5)]},
+    {"baseline": [(5, 5), (8, 5)]}, {"baseline": [(5, 5), (5, 5)]},
+    {"baseline": [(float("nan"), 5), (30, 5)]},
+    {"boundary": None}, {"boundary": []}, {"boundary": [(1, 1), (2, 2)]},
+    {"boundary": [(1, 1), (2, 2), (3, 3)]},
+])
+def test_invalid_detection_does_not_discard_later_lines(
+    kraken_api, tmp_path, bad_geometry, caplog,
+):
+    from dataclasses import replace
+    from backend.pipeline.artifacts import _page_payload
+
+    source = tmp_path / "bad-line.png"
+    Image.new("L", (100, 100), 0).save(source)
+    bad = replace(line("bad", 5, 5), **bad_geometry)
+    good = line("good", 10, 40)
+    seen = []
+
+    def extractor(image, bounds):
+        assert len(bounds.lines) == 1
+        seen.append(bounds.lines[0].id)
+        yield image.crop((10, 40, 30, 50)), bounds.lines[0]
+
+    kraken_api["kraken.lib.segmentation"].extract_polygons = extractor
+    page = Page(id="bad-lines", page_number=2, image_path=str(source), width=100, height=100)
+    config = ProjectConfig(temp_dir=str(tmp_path / "lines"))
+    result = engine.segment(page, config, SimpleNamespace(predict=lambda **_: Segmentation(lines=[bad, good])))
+    assert seen == ["good"]
+    assert len(result.lines) == 1
+    assert result.lines[0].baseline_info["id"] == "good"
+    assert result.lines[0].baseline_info["source_order"] == 1
+    assert result.metadata["segmentation"]["skipped_line_count"] == 1
+    assert result.metadata["segmentation"]["skipped_lines"][0]["line_id"] == "bad"
+    assert _page_payload(result)["segmentation"]["skipped_line_count"] == 1
+    assert "Page 3" in caplog.text and "bad" in caplog.text
+
+
+@pytest.mark.parametrize("failure", ["Baseline length below minimum 5px", "unexpected extractor bug"])
+def test_extractor_geometry_error_is_isolated_but_unexpected_errors_propagate(
+    kraken_api, tmp_path, failure,
+):
+    source = tmp_path / "extraction.png"
+    Image.new("L", (100, 100), 0).save(source)
+    detections = [line("first", 10, 5), line("broken", 10, 25), line("last", 10, 45)]
+    calls = []
+
+    def extractor(image, bounds):
+        for detection in bounds.lines:
+            calls.append(detection.id)
+            if detection.id == "broken":
+                raise ValueError(failure)
+            yield image.crop((10, 5, 30, 15)), detection
+
+    kraken_api["kraken.lib.segmentation"].extract_polygons = extractor
+    page = Page(id="extract", page_number=0, image_path=str(source))
+    config = ProjectConfig(temp_dir=str(tmp_path / "lines"))
+    model = SimpleNamespace(predict=lambda **_: Segmentation(lines=detections))
+    if failure == "unexpected extractor bug":
+        with pytest.raises(ValueError, match=failure):
+            engine.segment(page, config, model)
+        assert calls == ["first", "broken"]
+    else:
+        result = engine.segment(page, config, model)
+        assert calls == ["first", "broken", "last"]
+        assert [item.baseline_info["id"] for item in result.lines] == ["first", "last"]
+        assert result.metadata["segmentation"]["skipped_line_count"] == 1
+
+
+def test_strict_extraction_reports_page_and_region_for_invalid_geometry(kraken_api, tmp_path):
+    source = tmp_path / "strict.png"
+    Image.new("L", (100, 100), 0).save(source)
+    bad = line("short", 10, 10)
+    bad.baseline = [(10, 18), (12, 18)]
+    kraken_api["kraken.lib.segmentation"].extract_polygons = lambda *_: pytest.fail("must validate first")
+    config = ProjectConfig(temp_dir=str(tmp_path / "lines"))
+    config.segmentation.seg_raises_error = True
+    page = Page(id="strict", page_number=3, image_path=str(source))
+    with pytest.raises(ValueError, match="Page 4, region full page, line short: Baseline length"):
+        engine.segment(page, config, SimpleNamespace(predict=lambda **_: Segmentation(lines=[bad])))
+
+
+def test_padding_clip_keeps_translated_geometry_inside_original_region():
+    from backend.workers.segmenter.extraction import prepare_line
+
+    raw = BaselineLine(id="edge", baseline=[(0, 25), (111, 25)],
+                       boundary=[(0, 10), (112, 10), (112, 45), (0, 45)])
+    prepared = prepare_line(raw, (16, 16, 96, 96))
+    translated = engine._translate_line(prepared, 120 - 16, 20 - 16)
+    assert translated.baseline == [(120, 29), (199, 29)]
+    assert translated.boundary == [(120, 20), (199, 20), (199, 49), (120, 49)]
+    assert raw.baseline == [(0, 25), (111, 25)]
+
+
+def test_bbox_geometry_and_exact_five_pixel_baselines_remain_supported():
+    from backend.workers.segmenter.extraction import prepare_line
+
+    @dataclass
+    class BBoxLine:
+        bbox: tuple
+
+    assert prepare_line(BBoxLine((-1, 2, 30, 40)), (0, 0, 20, 20)).bbox == (0, 2, 19, 19)
+    detection = line("five", 5, 5)
+    detection.baseline = [(5, 13), (10, 13)]
+    assert prepare_line(detection, (0, 0, 100, 100)).baseline == [(5, 13), (10, 13)]
