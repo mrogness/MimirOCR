@@ -149,6 +149,18 @@
               }
             ],
             "title": "Polygon Points"
+          },
+          "text_region": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text Region"
           }
         },
         "required": [
@@ -357,6 +369,44 @@
         "title": "LineUpdateResponse",
         "type": "object"
       },
+      "MaskRectangle": {
+        "additionalProperties": false,
+        "description": "Normalized, half-open rectangle with its origin at the page's top-left.",
+        "properties": {
+          "x0": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "X0",
+            "type": "number"
+          },
+          "x1": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "X1",
+            "type": "number"
+          },
+          "y0": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Y0",
+            "type": "number"
+          },
+          "y1": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Y1",
+            "type": "number"
+          }
+        },
+        "required": [
+          "x0",
+          "y0",
+          "x1",
+          "y1"
+        ],
+        "title": "MaskRectangle",
+        "type": "object"
+      },
       "OCRConfigOverride": {
         "description": "Optional per-run values overriding the backend's project defaults.",
         "properties": {
@@ -417,6 +467,16 @@
               }
             ],
             "title": "Ocr Model Path"
+          },
+          "page_masks": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OcrMasks"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "strict_top_to_bottom": {
             "anyOf": [
@@ -616,6 +676,48 @@
           "jobs"
         ],
         "title": "OcrJobsListResponse",
+        "type": "object"
+      },
+      "OcrMasks": {
+        "additionalProperties": false,
+        "description": "Shared mask with complete replacements keyed by one-based source page number.\n\nAn empty page override deliberately processes its entire page. Overrides never\ninherit future edits to the shared mask until explicitly removed.",
+        "properties": {
+          "default_mask": {
+            "$ref": "#/components/schemas/PageMask"
+          },
+          "pages": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/PageMask"
+            },
+            "title": "Pages",
+            "type": "object"
+          }
+        },
+        "title": "OcrMasks",
+        "type": "object"
+      },
+      "PageMask": {
+        "additionalProperties": false,
+        "description": "Ordered explicit text regions, or the whole page; subtract exclusions last.\n\nInclusion array order is reading order. Empty inclusion means the whole page.",
+        "properties": {
+          "exclude": {
+            "items": {
+              "$ref": "#/components/schemas/MaskRectangle"
+            },
+            "maxItems": 200,
+            "title": "Exclude",
+            "type": "array"
+          },
+          "include": {
+            "items": {
+              "$ref": "#/components/schemas/MaskRectangle"
+            },
+            "maxItems": 200,
+            "title": "Include",
+            "type": "array"
+          }
+        },
+        "title": "PageMask",
         "type": "object"
       },
       "PdfDpiAnalysisResponse": {
@@ -861,6 +963,18 @@
               }
             ],
             "title": "Polygon Points"
+          },
+          "text_region": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text Region"
           }
         },
         "required": [

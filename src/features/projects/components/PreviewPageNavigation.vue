@@ -1,13 +1,28 @@
 <script setup>
-/** Page selection stays in the preview's top bar, separate from editing tools. */
+/** @file Page selection in the preview's top bar, separate from editing tools. */
 defineProps({
+  /** Uncommitted page-number input shown to the user. */
   pageInputValue: { type: String, required: true },
+  /** Number of source pages available for preview. */
   pageCount: { type: Number, required: true },
+  /** Enable navigation to an earlier page. */
   canGoBackward: { type: Boolean, required: true },
+  /** Enable navigation to a later page. */
   canGoForward: { type: Boolean, required: true },
 })
 const emit = defineEmits([
-  'first-page', 'previous-page', 'next-page', 'last-page', 'update:pageInputValue', 'commit-page',
+  /** Navigate to the first source page. */
+  'first-page',
+  /** Navigate to the preceding source page. */
+  'previous-page',
+  /** Navigate to the following source page. */
+  'next-page',
+  /** Navigate to the last source page. */
+  'last-page',
+  /** Publish the uncommitted page-number input. */
+  'update:pageInputValue',
+  /** Validate and navigate to the entered page. */
+  'commit-page',
 ])
 </script>
 

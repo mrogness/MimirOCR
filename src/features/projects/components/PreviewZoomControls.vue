@@ -1,7 +1,19 @@
 <script setup>
-/** Zoom follows page navigation in the top bar. */
-defineProps({ zoomLevel: { type: Number, required: true } })
-const emit = defineEmits(['zoom-out', 'zoom-in', 'zoom-input', 'fit-height'])
+/** @file Zoom controls following page navigation in the top bar. */
+defineProps({
+  /** Current preview scale relative to its rendered page image. */
+  zoomLevel: { type: Number, required: true },
+})
+const emit = defineEmits([
+  /** Decrease the preview scale. */
+  'zoom-out',
+  /** Increase the preview scale. */
+  'zoom-in',
+  /** Forward a zoom slider event for validation. */
+  'zoom-input',
+  /** Fit the displayed page to the available height. */
+  'fit-height',
+])
 </script>
 
 <template>

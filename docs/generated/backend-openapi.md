@@ -594,6 +594,7 @@ metadata.
 | `id` | True | `integer` |  |
 | `page_id` | True | `integer` |  |
 | `line_order` | False | `integer` or `null` |  |
+| `text_region` | False | `integer` or `null` |  |
 | `img_path` | False | `string` or `null` |  |
 | `bounding_box` | False | `object` or `null` |  |
 | `polygon_points` | False | array of array of `number` or `null` |  |
@@ -627,6 +628,18 @@ metadata.
         }
       ],
       "title": "Line Order"
+    },
+    "text_region": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 1.0
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Text Region"
     },
     "img_path": {
       "anyOf": [
@@ -1065,6 +1078,63 @@ Envelope containing the committed line returned after a review edit.
 
 </details>
 
+### MaskRectangle { #schema-maskrectangle }
+
+Normalized, half-open rectangle with its origin at the page's top-left.
+
+| Field | Required | Schema | Details |
+|---|---|---|---|
+| `x0` | True | `number` | minimum: `0.0`; maximum: `1.0` |
+| `y0` | True | `number` | minimum: `0.0`; maximum: `1.0` |
+| `x1` | True | `number` | minimum: `0.0`; maximum: `1.0` |
+| `y1` | True | `number` | minimum: `0.0`; maximum: `1.0` |
+
+<details markdown="1">
+<summary>JSON schema definition</summary>
+
+```json
+{
+  "properties": {
+    "x0": {
+      "type": "number",
+      "maximum": 1.0,
+      "minimum": 0.0,
+      "title": "X0"
+    },
+    "y0": {
+      "type": "number",
+      "maximum": 1.0,
+      "minimum": 0.0,
+      "title": "Y0"
+    },
+    "x1": {
+      "type": "number",
+      "maximum": 1.0,
+      "minimum": 0.0,
+      "title": "X1"
+    },
+    "y1": {
+      "type": "number",
+      "maximum": 1.0,
+      "minimum": 0.0,
+      "title": "Y1"
+    }
+  },
+  "additionalProperties": false,
+  "type": "object",
+  "required": [
+    "x0",
+    "y0",
+    "x1",
+    "y1"
+  ],
+  "title": "MaskRectangle",
+  "description": "Normalized, half-open rectangle with its origin at the page's top-left."
+}
+```
+
+</details>
+
 ### OCRConfigOverride { #schema-ocrconfigoverride }
 
 Optional per-run values overriding the backend's project defaults.
@@ -1077,6 +1147,7 @@ Optional per-run values overriding the backend's project defaults.
 | `ocr_model_path` | False | `string` or `null` |  |
 | `strict_top_to_bottom` | False | `boolean` or `null` |  |
 | `disambiguate_ij` | False | `boolean` or `null` |  |
+| `page_masks` | False | [OcrMasks](#schema-ocrmasks) or `null` |  |
 
 <details markdown="1">
 <summary>JSON schema definition</summary>
@@ -1152,6 +1223,16 @@ Optional per-run values overriding the backend's project defaults.
         }
       ],
       "title": "Disambiguate Ij"
+    },
+    "page_masks": {
+      "anyOf": [
+        {
+          "$ref": "#/components/schemas/OcrMasks"
+        },
+        {
+          "type": "null"
+        }
+      ]
     }
   },
   "type": "object",
@@ -1412,6 +1493,87 @@ Collection envelope for the retained OCR jobs belonging to a project.
 
 </details>
 
+### OcrMasks { #schema-ocrmasks }
+
+Shared mask with complete replacements keyed by one-based source page number.
+
+An empty page override deliberately processes its entire page. Overrides never
+inherit future edits to the shared mask until explicitly removed.
+
+| Field | Required | Schema | Details |
+|---|---|---|---|
+| `default_mask` | False | [PageMask](#schema-pagemask) |  |
+| `pages` | False | `object` |  |
+
+<details markdown="1">
+<summary>JSON schema definition</summary>
+
+```json
+{
+  "properties": {
+    "default_mask": {
+      "$ref": "#/components/schemas/PageMask"
+    },
+    "pages": {
+      "additionalProperties": {
+        "$ref": "#/components/schemas/PageMask"
+      },
+      "type": "object",
+      "title": "Pages"
+    }
+  },
+  "additionalProperties": false,
+  "type": "object",
+  "title": "OcrMasks",
+  "description": "Shared mask with complete replacements keyed by one-based source page number.\n\nAn empty page override deliberately processes its entire page. Overrides never\ninherit future edits to the shared mask until explicitly removed."
+}
+```
+
+</details>
+
+### PageMask { #schema-pagemask }
+
+Ordered explicit text regions, or the whole page; subtract exclusions last.
+
+Inclusion array order is reading order. Empty inclusion means the whole page.
+
+| Field | Required | Schema | Details |
+|---|---|---|---|
+| `include` | False | array of [MaskRectangle](#schema-maskrectangle) | maxItems: `200` |
+| `exclude` | False | array of [MaskRectangle](#schema-maskrectangle) | maxItems: `200` |
+
+<details markdown="1">
+<summary>JSON schema definition</summary>
+
+```json
+{
+  "properties": {
+    "include": {
+      "items": {
+        "$ref": "#/components/schemas/MaskRectangle"
+      },
+      "type": "array",
+      "maxItems": 200,
+      "title": "Include"
+    },
+    "exclude": {
+      "items": {
+        "$ref": "#/components/schemas/MaskRectangle"
+      },
+      "type": "array",
+      "maxItems": 200,
+      "title": "Exclude"
+    }
+  },
+  "additionalProperties": false,
+  "type": "object",
+  "title": "PageMask",
+  "description": "Ordered explicit text regions, or the whole page; subtract exclusions last.\n\nInclusion array order is reading order. Empty inclusion means the whole page."
+}
+```
+
+</details>
+
 ### PdfDpiAnalysisResponse { #schema-pdfdpianalysisresponse }
 
 Estimated scan resolution, recommended ingestion DPI, confidence, and analysis warnings.
@@ -1577,6 +1739,7 @@ Persisted review line with text, geometry, and recognition metadata.
 | `id` | True | `integer` |  |
 | `page_id` | False | `integer` or `null` |  |
 | `line_order` | False | `integer` or `null` |  |
+| `text_region` | False | `integer` or `null` |  |
 | `img_path` | False | `string` or `null` |  |
 | `bounding_box` | False | `object` or `null` |  |
 | `polygon_points` | False | array of array of `number` or `null` |  |
@@ -1617,6 +1780,18 @@ Persisted review line with text, geometry, and recognition metadata.
         }
       ],
       "title": "Line Order"
+    },
+    "text_region": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 1.0
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Text Region"
     },
     "img_path": {
       "anyOf": [

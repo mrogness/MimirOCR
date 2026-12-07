@@ -9,6 +9,7 @@ const PROJECT_SETTINGS_PREFIX = 'mimir.projectSettings.'
 const projectSettingsRevision = ref(0)
 
 // localStorage events cover other app windows; local writes notify readers below.
+/** Invalidate shared project preferences after changes in another app window. */
 function onProjectSettingsStorage(event) {
   if (event.key === null || event.key.startsWith(PROJECT_SETTINGS_PREFIX)) {
     projectSettingsRevision.value += 1
@@ -22,10 +23,12 @@ if (typeof window !== 'undefined') {
 /** One writable project preference shared by upload controls and export controls. */
 export function useProjectSpreadMode(projectId) {
   return computed({
+    /** Read the saved source layout and subscribe to project settings changes. */
     get() {
       projectSettingsRevision.value
       return getProjectSettings(projectId.value).spreadMode
     },
+    /** Save a layout change and notify all controls for this project. */
     set(value) {
       saveProjectSettings(projectId.value, { spreadMode: value })
     },

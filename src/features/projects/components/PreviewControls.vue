@@ -1,26 +1,60 @@
 <script setup>
-/** Roomy, independently scrolling controls beside the PDF canvas. */
+/** @file Roomy, independently scrolling controls beside the PDF canvas. */
 import { useId } from 'vue'
 import AppHelp from '../../../shared/components/AppHelp.vue'
 
 const props = defineProps({
+  /** One-based source page currently displayed. */
   pageNumber: { type: Number, required: true },
+  /** Black-and-white cutoff shared by preview and OCR submission. */
   threshold: { type: [String, Number], required: true },
+  /** Disable threshold changes while processing or loading. */
   thresholdDisabled: { type: Boolean, default: false },
+  /** Disable mask changes while processing or submitting OCR. */
   maskEditingDisabled: { type: Boolean, required: true },
+  /** Editing target: all pages or the current page only. */
   maskScope: { type: String, required: true },
+  /** Active rectangle tool: select, include, or exclude. */
   maskTool: { type: String, required: true },
+  /** Whether a rectangle is selected for editing or removal. */
   hasSelection: { type: Boolean, required: true },
+  /** Whether this page replaces the shared mask with its own settings. */
   hasPageOverride: { type: Boolean, required: true },
+  /** Number of explicit text regions in the current editing scope. */
   regionCount: { type: Number, required: true },
+  /** Whether clicks are currently recording text-region reading order. */
   recording: { type: Boolean, default: false },
-  recordedOrder: { type: Array, default: () => [] },
+  /** Region indices clicked so far in this recording. */
+  recordedOrder: { type: Array,
+    /** Start each control panel with its own empty recording. */
+    default: () => [],
+  },
+  /** Whether every region has been selected for the recorded order. */
   canFinishRecording: { type: Boolean, default: false },
 })
 const emit = defineEmits([
+  /** Publish the validated binarization cutoff. */
   'update:threshold',
-  'start-recording', 'finish-recording', 'cancel-recording', 'undo-recorded-region', 'activate-region',
-  'update:maskScope', 'update:maskTool', 'remove-selected', 'reset-scope', 'inherit-shared',
+  /** Start recording reading order by clicking regions. */
+  'start-recording',
+  /** Save the completed reading order. */
+  'finish-recording',
+  /** Discard the unfinished recording. */
+  'cancel-recording',
+  /** Remove the most recently recorded region. */
+  'undo-recorded-region',
+  /** Select a region or append it to the reading-order recording. */
+  'activate-region',
+  /** Change between the shared mask and a page override. */
+  'update:maskScope',
+  /** Choose the rectangle drawing or selection tool. */
+  'update:maskTool',
+  /** Delete the selected rectangle. */
+  'remove-selected',
+  /** Clear all rectangles in the current scope. */
+  'reset-scope',
+  /** Remove the current page override and use the shared mask. */
+  'inherit-shared',
 ])
 const thresholdInputId = useId()
 

@@ -31,13 +31,18 @@ defineProps({
   /** User-facing PDF upload or OCR job-start error. */
   uploadError: { type: String, default: '' },
   /** Shared OCR mask and per-page overrides edited in the preview. */
-  pageMasks: { type: Object, default: emptyOcrMasks },
+  pageMasks: { type: Object,
+    /** Create independent mask settings for this component instance. */
+    default: () => emptyOcrMasks(),
+  },
 })
 
 const emit = defineEmits([
-  /** Request upload and OCR processing of the currently selected PDF. */
+  /** Request upload and OCR processing of the selected PDF. */
   'submit',
+  /** Forward changed masks to the project settings. */
   'update:pageMasks',
+  /** Forward the changed binarization threshold. */
   'update:threshold',
 ])
 </script>

@@ -1,8 +1,10 @@
-/** Normalized OCR rectangles shared by preview editing and project settings. */
+/** @file Normalized OCR rectangles shared by preview editing and project settings. */
+/** Create an independent mask that includes the whole page and excludes nothing. */
 export function emptyPageMask() {
   return { include: [], exclude: [] }
 }
 
+/** Create independent shared-mask and page-override settings. */
 export function emptyOcrMasks() {
   return { default_mask: emptyPageMask(), pages: {} }
 }
@@ -15,6 +17,7 @@ function rectangle(value) {
   return { x0: value.x0, y0: value.y0, x1: value.x1, y1: value.y1 }
 }
 
+/** Normalize saved rectangles and migrate a legacy single inclusion to a region list. */
 function pageMask(value) {
   const includes = Array.isArray(value?.include) ? value.include : value?.include ? [value.include] : []
   return {

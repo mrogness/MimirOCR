@@ -1,12 +1,17 @@
 <script setup>
-/** The same source-page interpretation is editable during setup and export. */
+/** @file Shared source-page interpretation for setup and export. */
 import { useId } from 'vue'
 
 defineProps({
+  /** Source scan interpretation: single page or two-page spread. */
   modelValue: { type: String, default: 'split-spread' },
+  /** Disable layout changes while controls are locked. */
   disabled: { type: Boolean, default: false },
 })
-const emit = defineEmits(['update:modelValue'])
+const emit = defineEmits([
+  /** Publish the selected source-page interpretation. */
+  'update:modelValue',
+])
 const inputId = useId()
 </script>
 

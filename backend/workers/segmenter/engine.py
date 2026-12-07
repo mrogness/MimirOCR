@@ -83,6 +83,7 @@ def segment(page: Page, config: ProjectConfig, model: SegmentationTaskModel) -> 
     region_timings = []
 
     def polygons():
+        """Yield validated line crops from each explicit text region in reading order."""
         # Isolate explicit regions before detection, so a line cannot bridge
         # newspaper columns. Translate geometry back for full-page review.
         for image, dx, dy, region_index in iter_ocr_regions(source_image, mask):
@@ -110,6 +111,7 @@ def segment(page: Page, config: ProjectConfig, model: SegmentationTaskModel) -> 
             extracted_lines = 0
 
             def on_skip(line, reason):
+                """Record and log an invalid detection without discarding later lines."""
                 detail = {"region": region_index, "line_id": str(getattr(line, "id", "?")), "reason": reason}
                 skipped_lines.append(detail)
                 logger.warning("%s: skipping invalid detection %s: %s", context, detail["line_id"], reason)

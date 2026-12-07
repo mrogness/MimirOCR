@@ -22,12 +22,20 @@ const props = defineProps({
   /** Human-readable source PDF filename shown above the preview. */
   displayName: { type: String, default: '' },
   /** Project-wide mask and one-based page overrides. */
-  pageMasks: { type: Object, default: emptyOcrMasks },
+  pageMasks: { type: Object,
+    /** Create independent mask settings for this component instance. */
+    default: () => emptyOcrMasks(),
+  },
   /** Prevent changes while submitting or running OCR. */
   masksDisabled: { type: Boolean, default: false },
 })
 
-const emit = defineEmits(['update:pageMasks', 'update:threshold'])
+const emit = defineEmits([
+  /** Publish changed masks and page overrides. */
+  'update:pageMasks',
+  /** Publish a changed preview and OCR threshold. */
+  'update:threshold',
+])
 const currentPageNumber = ref(1)
 const pageInputValue = ref('1')
 
@@ -78,7 +86,9 @@ const {
   removeSelected, cancel: cancelMaskGesture, pointerDown, pointerMove, pointerUp,
 } = useOcrMaskEditor({
   masks: toRef(props, 'pageMasks'), pageNumber: currentPageNumber,
-  disabled: maskEditingDisabled, update: (value) => emit('update:pageMasks', value),
+  disabled: maskEditingDisabled,
+  /** Persist changed mask geometry through the parent project view. */
+  update: (value) => emit('update:pageMasks', value),
 })
 const maskHandles = computed(() => {
   const r = selectedRectangle.value
@@ -91,10 +101,12 @@ const maskHandles = computed(() => {
 
 const inclusionMaskId = useId()
 const regionCanvas = ref(null)
+/** Begin recording and focus the region canvas for keyboard interaction. */
 function startReadingOrder() {
   startRecording()
   if (recording.value) nextTick(() => regionCanvas.value?.focus({ preventScroll: true }))
 }
+/** Place an order badge within the page using a zoom-independent pixel size. */
 function regionBadgeTransform(rect) {
   const x = Math.max(0, Math.min(rect.x0 + 4 / imageDisplayWidth.value, 1 - 28 / imageDisplayWidth.value))
   const y = Math.max(0, Math.min(rect.y0 + 4 / imageDisplayHeight.value, 1 - 24 / imageDisplayHeight.value))

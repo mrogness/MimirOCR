@@ -1,7 +1,8 @@
-/** Edit explicit text regions, exclusions, and their recorded reading order. */
+/** @file Edit explicit text regions, exclusions, and their recorded reading order. */
 import { computed, ref, watch } from 'vue'
 import { emptyPageMask, normalizeOcrMasks, normalizedPointer } from '../ocrMasks'
 
+/** Manage scoped rectangle gestures, selection, and click-recorded reading order. */
 export function useOcrMaskEditor({ masks, pageNumber, disabled, update }) {
   const scope = ref('all')
   const tool = ref('select')
@@ -27,16 +28,19 @@ export function useOcrMaskEditor({ masks, pageNumber, disabled, update }) {
     update(next)
   }
 
+  /** Discard an unfinished rectangle gesture and its preview. */
   function cancelGesture() {
     gesture = null
     draft.value = null
   }
 
+  /** Discard the pending click sequence without changing the saved region order. */
   function cancelRecording() {
     recording.value = false
     recordedOrder.value = []
   }
 
+  /** Cancel both rectangle editing and reading-order recording. */
   function cancel() {
     cancelGesture()
     cancelRecording()
@@ -51,12 +55,14 @@ export function useOcrMaskEditor({ masks, pageNumber, disabled, update }) {
     if (!selectedRectangle.value) selection.value = null
   }, { flush: 'sync' })
 
+  /** Replace the current scope with an empty whole-page mask when editing is enabled. */
   function resetScope() {
     if (disabled.value || recording.value) return
     commit(emptyPageMask())
     selection.value = null
   }
 
+  /** Remove the page override so future shared-mask edits apply to this page. */
   function inheritSharedMask() {
     if (disabled.value || recording.value) return
     const next = normalizeOcrMasks(masks.value)
@@ -65,6 +71,7 @@ export function useOcrMaskEditor({ masks, pageNumber, disabled, update }) {
     selection.value = null
   }
 
+  /** Delete the selected inclusion or exclusion rectangle. */
   function removeSelected() {
     if (disabled.value || recording.value || !selection.value) return
     const mask = normalizeOcrMasks({ default_mask: currentMask.value }).default_mask
@@ -73,6 +80,7 @@ export function useOcrMaskEditor({ masks, pageNumber, disabled, update }) {
     selection.value = null
   }
 
+  /** Begin an empty reading-order recording when at least two regions exist. */
   function startRecording() {
     if (disabled.value || currentMask.value.include.length < 2) return
     cancelGesture()
@@ -81,6 +89,7 @@ export function useOcrMaskEditor({ masks, pageNumber, disabled, update }) {
     recording.value = true
   }
 
+  /** Select a region, or record its first click while reading order is being captured. */
   function activateRegion(index) {
     if (disabled.value || index < 0 || index >= currentMask.value.include.length) return
     if (recording.value) {
@@ -90,10 +99,12 @@ export function useOcrMaskEditor({ masks, pageNumber, disabled, update }) {
     }
   }
 
+  /** Remove the last region from an active reading-order recording. */
   function undoRecordedRegion() {
     if (!disabled.value && recording.value) recordedOrder.value = recordedOrder.value.slice(0, -1)
   }
 
+  /** Commit the recorded region sequence after every region has been clicked. */
   function finishRecording() {
     if (disabled.value || !canFinishRecording.value) return
     const mask = normalizeOcrMasks({ default_mask: currentMask.value }).default_mask
@@ -102,12 +113,14 @@ export function useOcrMaskEditor({ masks, pageNumber, disabled, update }) {
     commit(mask)
   }
 
+  /** Return the saved or recorded one-based order number, or null for an unclicked region. */
   function regionNumber(index) {
     if (!recording.value) return index + 1
     const position = recordedOrder.value.indexOf(index)
     return position >= 0 ? position + 1 : null
   }
 
+  /** Begin drawing, moving, resizing, or recording a region with the primary pointer. */
   function pointerDown(event, kind = null, index = null, corner = null) {
     if (disabled.value || event.button !== 0 || !event.isPrimary) return
     const svg = event.currentTarget.ownerSVGElement || event.currentTarget
@@ -140,6 +153,7 @@ export function useOcrMaskEditor({ masks, pageNumber, disabled, update }) {
     event.preventDefault()
   }
 
+  /** Update the draft rectangle using normalized, page-bounded pointer coordinates. */
   function pointerMove(event) {
     if (!gesture || gesture.pointerId !== event.pointerId) return
     const { start, bounds, mask, kind, index, corner, original, action } = gesture
@@ -164,6 +178,7 @@ export function useOcrMaskEditor({ masks, pageNumber, disabled, update }) {
     draft.value = next
   }
 
+  /** Commit a sufficiently large rectangle and finish the captured pointer gesture. */
   function pointerUp(event) {
     if (!gesture || gesture.pointerId !== event.pointerId) return
     const point = normalizedPointer(event, gesture.bounds)
