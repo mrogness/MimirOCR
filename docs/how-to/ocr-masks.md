@@ -166,12 +166,20 @@ JSON. SQLite review page IDs are not used to identify overrides.
 
 ## Manual check
 
-Region crops receive white context that preserves the source page's extent on
-the model's fixed input axes, plus a small margin. The default Kraken model
-resizes its input to 1800 pixels high: feeding it a short heading crop directly
-would magnify the heading and could create an extremely wide, slow model input.
-Keeping the page's height as white context prevents that magnification; cropped
-widths can still reduce the work. Each nonempty text region is segmented
+Region crops receive a small white margin and bounded context. The default
+Kraken model resizes its input to 1800 pixels high: feeding it a short heading
+directly would magnify the heading and could create an extremely wide input.
+For short selections on tall pages, the context now stops at the model's input
+height rather than the full page height. For example, a 537 × 674 paragraph on
+a 4125 × 5809 page uses a 569 × 1800 canvas; the paragraph keeps its native pixel
+scale instead of shrinking to approximately 165 × 208 pixels inside the model.
+Small source pages retain their previous scale. Additional white context bounds
+the proportional resized image to four million pixels for single-fixed-axis
+models, preventing wide, shallow selections from causing runaway enlargement.
+This is an image-size bound, not a guarantee on total model memory or runtime.
+Unknown/custom models, models with both dimensions fixed, and collections with
+mixed fixed axes retain full-page context. Long selections can still be reduced
+to the model's fixed dimension. Each nonempty text region is segmented
 independently, so several regions can still take longer than one whole-page
 pass. Page-specific masks do not affect the other pages' inputs.
 Line geometry is clipped back to the selected area, so context cannot add text

@@ -89,8 +89,9 @@ def segment(page: Page, config: ProjectConfig, model: SegmentationTaskModel) -> 
         for image, dx, dy, region_index in iter_ocr_regions(source_image, mask):
             if (mask.include or mask.exclude) and image.convert("L").getextrema() == (255, 255):
                 continue
-            # Preserve page-scale text on the model's fixed input axes. A tiny
-            # crop must not be magnified to the default model's 1800px height.
+            # Keep short regions near native detail rather than shrinking them
+            # with a tall page's full-height context. Bound model input size so
+            # shallow headings cannot trigger excessive magnification/work.
             # White context is excluded from line extraction below.
             width, height = image.size
             padding = REGION_PADDING if region_index is not None else 0

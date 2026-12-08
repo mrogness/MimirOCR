@@ -8,7 +8,7 @@ Parameterized cases and build/documentation tooling are not included in these to
 
 | Layer | Files | Approx test count |
 |---|---:|---:|
-| Backend pytest | 28 | 171 |
+| Backend pytest | 28 | 175 |
 | ML runtime pytest | 1 | 4 |
 | Frontend vitest | 27 | 154 |
 | Rust unit tests | 9 | 9 |
@@ -20,7 +20,7 @@ Parameterized cases and build/documentation tooling are not included in these to
 | exports | 23 |
 | line routes and CRUD | 6 |
 | ocr and orchestration | 16 |
-| other | 99 |
+| other | 103 |
 | runtime and restart | 4 |
 | workers and pipeline | 23 |
 
@@ -48,10 +48,10 @@ Parameterized cases and build/documentation tooling are not included in these to
 | backend/tests/test_project_artifact_cleanup.py | 1 |
 | backend/tests/test_project_routes.py | 19 |
 | backend/tests/test_reflow.py | 6 |
-| backend/tests/test_region_context.py | 2 |
+| backend/tests/test_region_context.py | 5 |
 | backend/tests/test_route_imports.py | 5 |
 | backend/tests/test_runtime_gate.py | 4 |
-| backend/tests/test_segmenter_engine.py | 16 |
+| backend/tests/test_segmenter_engine.py | 17 |
 | backend/tests/test_system_routes.py | 6 |
 | backend/tests/test_worker_helpers.py | 4 |
 | backend/tests/test_worker_processes.py | 10 |

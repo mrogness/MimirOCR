@@ -1,4 +1,8 @@
-"""Keep explicit OCR regions at the same detection scale as their source page."""
+"""Preserve detail in short OCR regions while bounding fixed-axis model inputs."""
+from math import ceil
+
+
+MAX_REGION_MODEL_PIXELS = 4_000_000
 
 
 def region_canvas_size(region_size, page_size, model, padding):
@@ -6,31 +10,46 @@ def region_canvas_size(region_size, page_size, model, padding):
 
     Kraken resizes to the dimensions in each segmentation model's input spec.
     The default BLLA model fixes height at 1800 and leaves width proportional.
-    A short heading crop would otherwise be enlarged to page height, potentially
-    creating a very wide tensor. Retain the source page's extent on each fixed
-    axis, using white context. Variable axes can stay cropped for efficiency.
-    Unknown/custom models conservatively receive a full-page context canvas.
+    Pad a short region up to the smaller of the page extent and model extent,
+    rather than always retaining a tall source page's height. This keeps native
+    detail in newspaper paragraphs and prevents magnifying short headings.
+    Additional context limits the resized image to four million pixels for
+    single-fixed-axis models. Unknown, two-fixed-axis, or mixed-axis models
+    retain the previous page-context behavior instead of assuming their resize.
     """
-    fixed_width = fixed_height = False
+    heights, widths = [], []
     models = getattr(model, "seg_models", None)
+    fallback = False
     if not models:
-        fixed_width = fixed_height = True
+        fallback = True
     else:
         for net in models:
             spec = getattr(net, "input", None)
             if not isinstance(spec, (tuple, list)) or len(spec) != 4:
-                fixed_width = fixed_height = True
+                fallback = True
                 break
             _, _, height, width = spec
             if not isinstance(height, int) or not isinstance(width, int):
-                fixed_width = fixed_height = True
+                fallback = True
                 break
-            fixed_height |= height > 0
-            fixed_width |= width > 0
+            if height > 0:
+                heights.append(height)
+            if width > 0:
+                widths.append(width)
 
-    width = max(region_size[0], page_size[0] if fixed_width else 0)
-    height = max(region_size[1], page_size[1] if fixed_height else 0)
-    return width + 2 * padding, height + 2 * padding
+    if fallback or (heights and widths):
+        return max(region_size[0], page_size[0]) + 2 * padding, max(region_size[1], page_size[1]) + 2 * padding
+
+    width, height = region_size[0] + 2 * padding, region_size[1] + 2 * padding
+    if heights:
+        target = max(heights)
+        height = max(height, min(page_size[1] + 2 * padding, target),
+                     ceil(width * target * target / MAX_REGION_MODEL_PIXELS))
+    elif widths:
+        target = max(widths)
+        width = max(width, min(page_size[0] + 2 * padding, target),
+                    ceil(height * target * target / MAX_REGION_MODEL_PIXELS))
+    return width, height
 
 
 def add_region_context(image, page_size, model, padding):

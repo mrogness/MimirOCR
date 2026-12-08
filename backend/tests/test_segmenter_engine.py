@@ -449,3 +449,32 @@ def test_three_regions_on_first_page_keep_page_scale_and_leave_other_pages_uncha
     assert all(entry["inference_seconds"] >= 0 and entry["extraction_seconds"] >= 0 for entry in timings)
     assert "Page 1, region 1: starting prediction" in caplog.text
     assert "Page 1, region 3: extracted 1 lines" in caplog.text
+
+
+def test_newspaper_selection_uses_bounded_context_and_keeps_page_geometry(kraken_api, tmp_path):
+    """Exercise the recorded 537x674 paragraph selection through detection and extraction."""
+    from backend.domain.ocr_masks import OcrMasks
+
+    source = tmp_path / "newspaper.png"
+    Image.new("RGB", (4125, 5809), "black").save(source)
+    config = ProjectConfig(temp_dir=str(tmp_path / "crops"))
+    config.ingestion.page_masks = OcrMasks.model_validate({"pages": {"1": {"include": [{
+        "x0": 0.17381937531110006, "y0": 0.17446444346289752,
+        "x1": 0.3042461268043803, "y1": 0.2906953953180212,
+    }]}}})
+
+    def predict(*, im, config):
+        assert im.size == (569, 1800)
+        assert im.getpixel((16, 16)) == (0, 0, 0)
+        assert im.getpixel((16, 690)) == (255, 255, 255)
+        return Segmentation(lines=[line("valid", 26, 26)])
+
+    def extractor(image, bounds):
+        yield image.crop((26, 26, 46, 36)), bounds.lines[0]
+
+    kraken_api["kraken.lib.segmentation"].extract_polygons = extractor
+    model = SimpleNamespace(predict=predict, seg_models=[SimpleNamespace(input=(1, 3, 1800, 0))])
+    result = engine.segment(Page(id="page-0", page_number=0, image_path=str(source)), config, model)
+    assert result.lines[0].bbox == {"x_min": 728, "y_min": 1024, "x_max": 748, "y_max": 1034}
+    assert result.lines[0].baseline_info["text_region"] == 1
+    assert result.metadata["segmentation"]["region_timings"][0]["canvas_size"] == [569, 1800]
