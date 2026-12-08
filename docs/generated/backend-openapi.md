@@ -11,6 +11,7 @@ job failure semantics, and runtime errors that FastAPI does not infer from excep
 | GET | [`/`](#get) | Root |  |
 | GET | [`/export/projects/{project_id}/pdf`](#get-export-projects-project-id-pdf) | Export Project Pdf Get | export |
 | POST | [`/export/projects/{project_id}/pdf`](#post-export-projects-project-id-pdf) | Export Project Pdf Post | export |
+| GET | [`/export/projects/{project_id}/pdf/progress/{progress_id}`](#get-export-projects-project-id-pdf-progress-progress-id) | Get Pdf Export Progress | export |
 | GET | [`/export/projects/{project_id}/training-data`](#get-export-projects-project-id-training-data) | Export Project Training Data | export |
 | POST | [`/files/analyze-pdf-dpi`](#post-files-analyze-pdf-dpi) | Analyze Uploaded Pdf Dpi | files |
 | POST | [`/files/projects/{project_id}/upload-pdf`](#post-files-projects-project-id-upload-pdf) | Upload Pdf For Project | files |
@@ -53,7 +54,8 @@ Download a project PDF using export options supplied as query parameters.
 | Name | Location | Required | Schema | Details |
 |---|---|---|---|---|
 | `project_id` | path | True | `integer` |  |
-| `layout_mode` | query | False | `string` | default: `"source-lines"`; enum: `["source-lines", "reading"]` |
+| `progress_id` | query | False | `string` (uuid) or `null` |  |
+| `layout_mode` | query | False | `string` | default: `"source-lines"`; enum: `["source-lines", "reading", "original-overlay"]` |
 | `font_family` | query | False | `string` | default: `"Times-Roman"`; enum: `["Times-Roman", "Helvetica", "Courier"]` |
 | `font_size` | query | False | `number` | default: `12.0` |
 | `line_spacing` | query | False | `number` | default: `1.35` |
@@ -83,6 +85,7 @@ body.
 | Name | Location | Required | Schema | Details |
 |---|---|---|---|---|
 | `project_id` | path | True | `integer` |  |
+| `progress_id` | query | False | `string` (uuid) or `null` |  |
 
 ### Request body
 
@@ -95,6 +98,24 @@ Content type: `application/json`. Schema: [ExportPdfRequest](#schema-exportpdfre
 | Status | Description | Content type | Schema |
 |---|---|---|---|
 | 200 | Successful Response | application/json | Not declared |
+| 422 | Validation Error | application/json | [HTTPValidationError](#schema-httpvalidationerror) |
+
+## GET `/export/projects/{project_id}/pdf/progress/{progress_id}` { #get-export-projects-project-id-pdf-progress-progress-id }
+
+Read an ephemeral counter while the separate PDF download request is still running.
+
+### Parameters
+
+| Name | Location | Required | Schema | Details |
+|---|---|---|---|---|
+| `project_id` | path | True | `integer` |  |
+| `progress_id` | path | True | `string` (uuid) |  |
+
+### Declared responses
+
+| Status | Description | Content type | Schema |
+|---|---|---|---|
+| 200 | Successful Response | application/json | [ExportProgressRead](#schema-exportprogressread) |
 | 422 | Validation Error | application/json | [HTTPValidationError](#schema-httpvalidationerror) |
 
 ## GET `/export/projects/{project_id}/training-data` { #get-export-projects-project-id-training-data }
@@ -760,7 +781,7 @@ multiplier. Export code owns the rendering rules for each layout mode.
 
 | Field | Required | Schema | Details |
 |---|---|---|---|
-| `layout_mode` | False | `string` | default: `"source-lines"`; enum: `["source-lines", "reading"]` |
+| `layout_mode` | False | `string` | default: `"source-lines"`; enum: `["source-lines", "reading", "original-overlay"]` |
 | `font_family` | False | `string` | default: `"Times-Roman"`; enum: `["Times-Roman", "Helvetica", "Courier"]` |
 | `font_size` | False | `number` | default: `12.0` |
 | `line_spacing` | False | `number` | default: `1.35` |
@@ -783,7 +804,8 @@ multiplier. Export code owns the rendering rules for each layout mode.
       "type": "string",
       "enum": [
         "source-lines",
-        "reading"
+        "reading",
+        "original-overlay"
       ],
       "title": "Layout Mode",
       "default": "source-lines"
@@ -860,6 +882,74 @@ multiplier. Export code owns the rendering rules for each layout mode.
   "type": "object",
   "title": "ExportPdfRequest",
   "description": "PDF layout and normalization choices sent by the export settings sheet.\n\nFont sizes are points, margins are inches, and line_spacing is a font-size\nmultiplier. Export code owns the rendering rules for each layout mode."
+}
+```
+
+</details>
+
+### ExportProgressRead { #schema-exportprogressread }
+
+Constructed output-page count for one tracked PDF download request.
+
+| Field | Required | Schema | Details |
+|---|---|---|---|
+| `status` | True | `string` | enum: `["running", "succeeded", "failed"]` |
+| `phase` | True | `string` | enum: `["preparing", "rendering", "finalizing", "completed", "failed"]` |
+| `completed_pages` | True | `integer` | minimum: `0.0` |
+| `total_pages` | True | `integer` | minimum: `0.0` |
+| `error` | False | `string` | default: `""` |
+
+<details markdown="1">
+<summary>JSON schema definition</summary>
+
+```json
+{
+  "properties": {
+    "status": {
+      "type": "string",
+      "enum": [
+        "running",
+        "succeeded",
+        "failed"
+      ],
+      "title": "Status"
+    },
+    "phase": {
+      "type": "string",
+      "enum": [
+        "preparing",
+        "rendering",
+        "finalizing",
+        "completed",
+        "failed"
+      ],
+      "title": "Phase"
+    },
+    "completed_pages": {
+      "type": "integer",
+      "minimum": 0.0,
+      "title": "Completed Pages"
+    },
+    "total_pages": {
+      "type": "integer",
+      "minimum": 0.0,
+      "title": "Total Pages"
+    },
+    "error": {
+      "type": "string",
+      "title": "Error",
+      "default": ""
+    }
+  },
+  "type": "object",
+  "required": [
+    "status",
+    "phase",
+    "completed_pages",
+    "total_pages"
+  ],
+  "title": "ExportProgressRead",
+  "description": "Constructed output-page count for one tracked PDF download request."
 }
 ```
 

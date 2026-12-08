@@ -87,6 +87,50 @@ Existing OCR results remain unchanged until rerun. Database upgrades add nullabl
 region membership to existing lines without removing data; deletion/undo retains
 membership for newly processed lines.
 
+## Export transcription on the original page
+
+PDF downloads use the project name with spaces replaced by hyphens, followed by
+`-export.pdf`: for example, **Hvilken Retning** downloads as
+**Hvilken-Retning-export.pdf**. This naming applies to every PDF export layout.
+
+Choose **Original PDF + transcription** in the export dialog to place corrected
+text at the saved OCR line positions. This export keeps columns, illustrations,
+and the visible source page dimensions. Each transcribed line receives white
+backing for readability. Original content outside those line boxes stays visible;
+OCR exclusions are not PDF redactions. The review screen is unchanged.
+
+The original file is never modified. The export uses persisted OCR results, so
+editing masks after a run does not move existing transcription. Corrections are
+included after pending review edits are saved. Historical-character normalization
+still follows the export controls. A Unicode font is embedded when a line needs
+characters outside the selected font; unsupported characters cause an explicit
+error rather than replacement with question marks.
+
+**Maximum text size** caps the fitted size. Each whole line is reduced as needed
+to fit its source box, so long corrections can appear small. Paper size, margins,
+paragraph reflow, and line spacing are inapplicable and hidden in this mode.
+
+The shared **Source page layout** choice still applies. **One page per scan**
+keeps the full source page; **Two-page spread per scan** produces its left and
+right halves, including empty sides. A recognized line crossing the midpoint
+causes an actionable error: choose **One page per scan** to retain it intact.
+Within each output page, transcription is inserted in the recorded reading
+order. PDF readers can apply their own copy-and-paste ordering; use the reading
+copy when a continuous transcript is needed. Visible source annotations are
+flattened into the exported background; interactive links and form behavior are
+not retained.
+
+During original-page export, the button shows **Exporting 0/x** while preparing
+the source, then advances after each output page is fully constructed. Split
+spreads count as two pages, including empty sides. **Finishing PDF…** at **x/x**
+means page construction is complete and font embedding/compression is finishing.
+Keep the project open until the download starts. Leaving the project stops the
+browser's download and progress polling; backend rendering may still finish.
+
+The original PDF and usable line coordinates are required. Missing source files,
+page mismatches, and unpositioned nonempty lines produce an error with guidance
+instead of silently dropping text. Existing text-only exports remain available.
+
 ## One page or two-page spread
 
 **Source page layout** is available in both project settings and the export
