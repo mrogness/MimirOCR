@@ -2,6 +2,7 @@
 /** @file Provide anchor navigation to the help page's workflow and reference sections. */
 const sections = [
   { hash: '#getting-started', label: 'Getting Started' },
+  { hash: '#ocr-regions', label: 'OCR Areas & Reading Order' },
   { hash: '#reviewing-output', label: 'Reviewing Output' },
   { hash: '#fraktur-reference', label: 'Fraktur References' },
   { hash: '#settings-reference', label: 'Settings References' },

@@ -65,7 +65,7 @@ def test_pdf_get_and_post_preserve_export_headers_and_generate_pdf(export_client
     for response in (get, post):
         assert response.status_code == 200
         assert response.headers["content-type"] == "application/pdf"
-        assert response.headers["content-disposition"] == 'attachment; filename="My_Book_export.pdf"'
+        assert response.headers["content-disposition"] == 'attachment; filename="My-Book!-export.pdf"'
         assert response.content.startswith(b"%PDF-")
         assert response.content.rstrip().endswith(b"%%EOF")
 
@@ -151,7 +151,7 @@ def test_original_overlay_is_available_through_both_export_routes(positioned_exp
                 else positioned_export_client.post("/export/projects/1/pdf", json=options))
     assert response.status_code == 200
     assert response.headers["content-type"] == "application/pdf"
-    assert response.headers["content-disposition"] == 'attachment; filename="My_Book_export.pdf"'
+    assert response.headers["content-disposition"] == 'attachment; filename="My-Book!-export.pdf"'
     with fitz.open(stream=response.content, filetype="pdf") as document:
         assert document[0].rect == fitz.Rect(0, 0, 500, 600)
         assert "Æble, ø og Å" in document[0].get_text()
@@ -185,3 +185,38 @@ def test_unexpected_overlay_error_reaches_browser_as_json_with_cors(monkeypatch,
     assert response.headers["access-control-allow-origin"] == "http://localhost:1420"
     assert "source object number out of range" in response.json()["detail"]
     assert "Original-page PDF export failed" in caplog.text
+
+
+@pytest.mark.parametrize("layout", ["source-lines", "reading", "original-overlay"])
+@pytest.mark.parametrize("name,expected", [
+    ("Hvilken Retning", "Hvilken-Retning-export.pdf"),
+    ("Æble ø Å – 日記", "Æble-ø-Å-–-日記-export.pdf"),
+])
+def test_browser_can_read_project_named_pdf_downloads(positioned_export_client, monkeypatch, layout, name, expected):
+    from urllib.parse import unquote
+    from backend.main import app
+
+    override = positioned_export_client.app.dependency_overrides[get_db]
+    generator = override()
+    db = next(generator)
+    try:
+        db.get(Project, 1).name = name
+        db.commit()
+    finally:
+        generator.close()
+    monkeypatch.setitem(app.dependency_overrides, get_db, override)
+    client = TestClient(app, raise_server_exceptions=False)
+    try:
+        response = client.get("/export/projects/1/pdf", params={"layout_mode": layout, "spread_mode": "single"},
+                              headers={"Origin": "http://localhost:1420"})
+    finally:
+        client.close()
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == "http://localhost:1420"
+    assert "content-disposition" in response.headers["access-control-expose-headers"].lower()
+    disposition = response.headers["content-disposition"]
+    if "filename*=" in disposition:
+        actual = unquote(disposition.split("filename*=UTF-8''", 1)[1])
+    else:
+        actual = disposition.split('filename="', 1)[1].rstrip('"')
+    assert actual == expected

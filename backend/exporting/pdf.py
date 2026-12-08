@@ -52,13 +52,14 @@ PAGE_SIZES = {
 
 
 def _pdf_export_filename(project_name: str) -> str:
-    """Build an ASCII-safe PDF attachment name from the project name, falling back to
-    project_export.pdf.
+    """Use the project name with hyphenated whitespace and a PDF export suffix.
+
+    Retain Unicode and ordinary punctuation, replacing filesystem/header-unsafe
+    characters. Empty names fall back to project-export.pdf.
     """
-    base = re.sub(r"\s+", "_", (project_name or "").strip())
-    base = re.sub(r"[^a-zA-Z0-9_-]+", "", base)
-    base = base.strip("_")
-    return f"{base or 'project'}_export.pdf"
+    base = re.sub(r"\s+", "-", (project_name or "").strip())
+    base = re.sub(r'[<>:"/\\|?*\x00-\x1f\x7f]', "-", base)
+    return f"{base or 'project'}-export.pdf"
 
 
 @dataclass

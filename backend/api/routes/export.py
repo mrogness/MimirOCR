@@ -1,4 +1,6 @@
 """HTTP adapters for PDF and training-data exports."""
+from urllib.parse import quote
+
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
@@ -16,10 +18,16 @@ router = APIRouter(prefix="/export", tags=["export"])
 
 def _response(artifact: ExportArtifact) -> StreamingResponse:
     """Stream an export buffer with its media type and attachment filename."""
+    # HTTP headers use Latin-1. Supply the full Unicode name using RFC 5987,
+    # which the frontend already prefers, alongside an ASCII fallback.
+    fallback = artifact.filename.encode("ascii", errors="ignore").decode("ascii") or "export.pdf"
+    disposition = f'attachment; filename="{fallback}"'
+    if fallback != artifact.filename:
+        disposition += "; filename*=UTF-8''" + quote(artifact.filename, safe="")
     return StreamingResponse(
         artifact.buffer,
         media_type=artifact.media_type,
-        headers={"Content-Disposition": f'attachment; filename="{artifact.filename}"'},
+        headers={"Content-Disposition": disposition},
     )
 
 

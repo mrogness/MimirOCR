@@ -2,11 +2,11 @@
 /** @file Present the basic project creation, PDF selection, OCR, review, and export workflow. */
 const quickstartSteps = [
   'Select Add Project, choose a project name, and open the new workspace.',
-  'Select the PDF you want MimirOCR to process.',
-  'Review the detected DPI, binarization preview, and page layout before submitting.',
-  'Select Submit and Process, then wait for rasterization, segmentation, and OCR to finish.',
+  'Select your PDF in Settings. Check Processing DPI and Source page layout; adjust binarization beside the preview.',
+  'Use Add text region or Exclude area to choose what to recognize. For columns or articles, record the region reading order.',
+  'Select Submit and Process. The Progress sidebar opens while rasterization, segmentation, and OCR run.',
   'Open Output Review and correct line order, unwanted lines, and transcription errors.',
-  'Review the export options and create either a comparison-friendly or reading-friendly PDF.',
+  'Export a text-only comparison, a reflowed reading copy, or the original PDF with positioned transcription.',
 ]
 </script>
 
@@ -34,6 +34,19 @@ const quickstartSteps = [
           <span>{{ step }}</span>
         </li>
       </ol>
+    </div>
+    <div class="rounded border border-brand-200 bg-brand-50/60 p-5 text-sm leading-6 text-brand-700">
+      <h3 class="font-semibold text-brand-900">Settings, preview, and progress</h3>
+      <p class="mt-2">
+        Settings stays open when you select a PDF. Use the Settings and Progress tabs on the left rail
+        to switch panels. Back to preview, Escape, or clicking outside an open panel collapses it.
+        Page navigation and zoom stay in the preview header; binarization and OCR area tools sit beside the page.
+      </p>
+      <p class="mt-2">
+        Reopening a completed project opens Progress so you can select Open Output Review immediately.
+        A project with an active OCR job reconnects to its progress. Switching to Settings during a run
+        keeps that panel open while progress updates continue.
+      </p>
     </div>
   </section>
 </template>
