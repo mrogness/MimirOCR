@@ -12,6 +12,10 @@ const props = defineProps({
   settings: { type: Object, required: true },
   /** Whether a PDF or training-data download is currently being prepared. */
   isExporting: { type: Boolean, required: true },
+  /** Busy label including the constructed-page count when available. */
+  exportButtonLabel: { type: String, default: 'Exporting...' },
+  /** Current PDF preparation, construction, or finalization phase. */
+  exportStatusMessage: { type: String, default: '' },
 })
 
 const emit = defineEmits([
@@ -369,6 +373,7 @@ onBeforeUnmount(() => {
           <footer
             class="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-brand-200 bg-brand-50 px-6 py-4"
           >
+            <p v-if="isExporting && exportStatusMessage" role="status" class="w-full text-xs text-brand-600">{{ exportStatusMessage }}</p>
             <button
               type="button"
               :disabled="isExporting"
@@ -394,7 +399,7 @@ onBeforeUnmount(() => {
                 class="rounded-md bg-brand-700 px-5 py-2 text-sm font-semibold text-white hover:bg-brand-800 disabled:cursor-not-allowed disabled:opacity-60"
                 @click="emit('export-pdf')"
               >
-                {{ isExporting ? 'Exporting...' : 'Export PDF' }}
+                {{ isExporting ? exportButtonLabel : 'Export PDF' }}
               </button>
             </div>
           </footer>

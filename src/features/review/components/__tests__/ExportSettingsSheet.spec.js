@@ -88,4 +88,12 @@ describe('export settings dialog', () => {
     expect(wrapper.emitted('close')).toBeUndefined()
     expect(wrapper.emitted('export-pdf')).toBeUndefined()
   })
+
+  it('shows the constructed-page count and finalization status on the PDF action', () => {
+    const wrapper = mountSheet({ isExporting: true, exportButtonLabel: 'Exporting 3/3', exportStatusMessage: 'Finishing PDF…' })
+    const dialog = document.querySelector('[role="dialog"]')
+    expect([...dialog.querySelectorAll('button')].find(button => button.textContent.trim() === 'Exporting 3/3').disabled).toBe(true)
+    expect(dialog.querySelector('[role="status"]').textContent).toBe('Finishing PDF…')
+    wrapper.unmount()
+  })
 })

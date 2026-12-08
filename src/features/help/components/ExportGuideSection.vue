@@ -65,6 +65,12 @@
         intact. A newspaper with several columns can still be a single page.
       </p>
       <p class="mt-2">
+        The export button shows Exporting 0/x while preparing the original pages, then counts each completed
+        output page. Split spreads count as two pages, including empty sides. At x/x, Finishing PDF… means
+        the pages are constructed and the file is being finalized for download. Keep the project open until
+        the download starts.
+      </p>
+      <p class="mt-2">
         Original content outside transcribed line boxes stays visible. Excluding an area from OCR does not erase it
         from this export. Visible source annotations are flattened into the background; interactive links and form
         behavior are not retained. PDF readers can apply their own copy-and-paste ordering; use Reflow for reading

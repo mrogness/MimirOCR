@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from io import BytesIO
 from itertools import groupby
 from statistics import median
-from typing import Iterable, List, Optional, Tuple
+from typing import Callable, Iterable, List, Optional, Tuple
 from xml.sax.saxutils import escape
 
 
@@ -524,7 +524,8 @@ def ensure_pdf_dependency() -> None:
         )
 
 
-def build_pdf(project_name: str, db_pages: list, request: ExportPdfRequest, *, source_pdf_path: str | None = None) -> ExportArtifact:
+def build_pdf(project_name: str, db_pages: list, request: ExportPdfRequest, *, source_pdf_path: str | None = None,
+              on_progress: Callable[[str, int, int], None] | None = None) -> ExportArtifact:
     """Render persisted review text with text-only layout or a positioned source overlay.
 
     Args:
@@ -532,6 +533,7 @@ def build_pdf(project_name: str, db_pages: list, request: ExportPdfRequest, *, s
         db_pages: Persisted pages with their line records and image dimensions.
         request: Font, paper, margins, text normalization, and fitting settings.
         source_pdf_path: Original document required for the positioned overlay export.
+        on_progress: Optional overlay checkpoint callback receiving phase, completed pages, and total pages.
 
     Returns:
         ExportArtifact: An in-memory PDF stream with filename and media type.
@@ -548,7 +550,7 @@ def build_pdf(project_name: str, db_pages: list, request: ExportPdfRequest, *, s
         from backend.exporting.overlay_pdf import render_overlay_pdf
 
         try:
-            buffer = render_overlay_pdf(db_pages, request, source_pdf_path)
+            buffer = render_overlay_pdf(db_pages, request, source_pdf_path, on_progress=on_progress)
         except ExportError:
             raise
         except Exception as exc:

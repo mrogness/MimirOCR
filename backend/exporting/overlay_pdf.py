@@ -78,7 +78,7 @@ def _copy_visible_page(source, number, normalized, fitz):
         target.show_pdf_page(target.rect, source, number, rotate=-rotation)
 
 
-def _render_page(output, source, number, db_page, request, font, fitz):
+def _render_page(output, source, number, db_page, request, font, fitz, on_page_done=None):
     """Copy one source page, then place ordered lines on its full page or spread halves."""
     source_page = source[number]
     rect = source_page.rect
@@ -113,10 +113,12 @@ def _render_page(output, source, number, db_page, request, font, fitz):
         for text, box in local_rows:
             writer = _fit_line(text, box, page.rect, font, request.font_size, fitz)
             writer.write_text(page, color=(0, 0, 0))
+        if on_page_done:
+            on_page_done()
     return len(rows)
 
 
-def render_overlay_pdf(db_pages, request, source_pdf_path):
+def render_overlay_pdf(db_pages, request, source_pdf_path, *, on_progress=None):
     """Build a visible, selectable transcription over an independent source PDF copy.
 
     Original page sizes and source graphics are retained. Paper size, margins,
@@ -125,6 +127,9 @@ def render_overlay_pdf(db_pages, request, source_pdf_path):
     """
     import pymupdf as fitz
 
+    total_pages = len(db_pages) * (2 if request.spread_mode == "split-spread" else 1)
+    if on_progress:
+        on_progress("preparing", 0, total_pages)
     if not source_pdf_path or not Path(source_pdf_path).is_file():
         raise ExportError(status_code=400, detail="Original PDF unavailable. Choose a text-only export or rerun OCR.")
     if not isfinite(request.font_size) or request.font_size <= 0:
@@ -152,10 +157,23 @@ def render_overlay_pdf(db_pages, request, source_pdf_path):
         # "source object number out of range" on a later nonblank page.
         for page in ordered_pages:
             _copy_visible_page(source, page.page_number, normalized, fitz)
+        constructed = 0
+
+        def on_page_done():
+            """Count only fully drawn output pages, including empty spread halves."""
+            nonlocal constructed
+            constructed += 1
+            if on_progress:
+                on_progress("rendering", constructed, total_pages)
+
+        if on_progress:
+            on_progress("rendering", 0, total_pages)
         count = 0
         for page in ordered_pages:
-            count += _render_page(output, normalized, page.page_number, page, request, font, fitz)
+            count += _render_page(output, normalized, page.page_number, page, request, font, fitz, on_page_done)
         if not count:
             raise ExportError(status_code=400, detail="No usable OCR text available for PDF export")
+        if on_progress:
+            on_progress("finalizing", constructed, total_pages)
         output.subset_fonts()
         return BytesIO(output.tobytes(garbage=4, deflate=True))

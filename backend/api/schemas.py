@@ -210,3 +210,12 @@ class ExportPdfRequest(BaseModel):
     normalize_double_oblique_hyphen: bool = False
     fit_text_to_page: bool = True
     page_size: Literal["letter", "a4"] = "letter"
+
+
+class ExportProgressRead(BaseModel):
+    """Constructed output-page count for one tracked PDF download request."""
+    status: Literal["running", "succeeded", "failed"]
+    phase: Literal["preparing", "rendering", "finalizing", "completed", "failed"]
+    completed_pages: int = Field(ge=0)
+    total_pages: int = Field(ge=0)
+    error: str = ""

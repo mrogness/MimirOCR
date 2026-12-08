@@ -19,6 +19,10 @@ const props = defineProps({
   undoErrorMessage: { type: String, default: '' },
   /** Whether a PDF or training-data download is currently being prepared. */
   isExporting: { type: Boolean, required: true },
+  /** Busy label including the constructed-page count when available. */
+  exportButtonLabel: { type: String, default: 'Exporting...' },
+  /** Current PDF preparation, construction, or finalization phase. */
+  exportStatusMessage: { type: String, default: '' },
   /** User-facing export preparation or download failure. */
   exportErrorMessage: { type: String, default: '' },
   /** Feedback naming the most recently downloaded export. */
@@ -130,7 +134,7 @@ function onCommitPageInput() {
           :disabled="isExporting"
           @click="emit('export-pdf')"
         >
-          {{ isExporting ? 'Exporting...' : 'Export PDF' }}
+          {{ isExporting ? exportButtonLabel : 'Export PDF' }}
         </button>
       </div>
     </div>
@@ -138,5 +142,6 @@ function onCommitPageInput() {
     <p v-if="undoErrorMessage" class="mt-2 text-xs text-red-700">{{ undoErrorMessage }}</p>
     <p v-if="exportErrorMessage" class="mt-2 text-xs text-red-700">{{ exportErrorMessage }}</p>
     <p v-if="exportSuccessMessage" class="mt-2 text-xs text-emerald-700">{{ exportSuccessMessage }}</p>
+    <p v-if="isExporting && exportStatusMessage" role="status" class="mt-2 text-xs text-brand-600">{{ exportStatusMessage }}</p>
   </div>
 </template>

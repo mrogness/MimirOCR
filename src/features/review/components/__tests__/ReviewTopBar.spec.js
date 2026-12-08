@@ -42,4 +42,11 @@ describe('review toolbar', () => {
     expect(wrapper.emitted('undo')).toHaveLength(1)
     expect(wrapper.emitted('export-pdf')).toHaveLength(1)
   })
+
+  it('keeps the PDF action disabled while displaying real page progress', () => {
+    const wrapper = mountBar({ isExporting: true, exportButtonLabel: 'Exporting 1/3', exportStatusMessage: 'Constructing PDF pages…' })
+    const button = wrapper.findAll('button').find(button => button.text() === 'Exporting 1/3')
+    expect(button.element.disabled).toBe(true)
+    expect(wrapper.get('[role="status"]').text()).toBe('Constructing PDF pages…')
+  })
 })

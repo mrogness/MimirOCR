@@ -29,6 +29,8 @@ const activeSuspiciousBoxId = ref(null)
 const usePolygonOverlay = ref(true)
 const {
   isExporting,
+  exportButtonLabel,
+  exportStatusMessage,
   showExportSettings,
   exportErrorMessage,
   exportSuccessMessage,
@@ -38,6 +40,8 @@ const {
 } = useExportPdf({
   projectId,
   backendFetch,
+  /** Read the current source-page count when starting an overlay export. */
+  getSourcePageCount: () => totalPages.value,
   /** Flush debounced and in-flight edits before exporting persisted text. */
   beforeExport: () => flushPendingSaves(),
 })
@@ -435,12 +439,14 @@ onBeforeUnmount(() => {
         :page-input-value="pageInputValue" :can-undo="canUndo" :is-undoing="isUndoing" :undo-label="undoLabel"
         :undo-error-message="undoErrorMessage" :is-exporting="isExporting" :export-error-message="exportErrorMessage"
         :export-success-message="exportSuccessMessage" @update:page-input-value="pageInputValue = $event"
+        :export-button-label="exportButtonLabel" :export-status-message="exportStatusMessage"
         @first-page="goToFirstPage" @previous-page="goToPreviousPage" @next-page="goToNextPage"
         @last-page="goToLastPage" @commit-page-input="commitPageInput" @undo="undoLastAction"
         @open-export-settings="showExportSettings = true"
         @export-pdf="exportProjectPdf" />
 
       <ExportSettingsSheet :show="showExportSettings" :settings="exportSettings" :is-exporting="isExporting"
+        :export-button-label="exportButtonLabel" :export-status-message="exportStatusMessage"
         @close="showExportSettings = false" @export-pdf="exportProjectPdf" @export-training-data="exportTrainingData" />
 
       <div v-if="selectedPage" class="grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-2">
