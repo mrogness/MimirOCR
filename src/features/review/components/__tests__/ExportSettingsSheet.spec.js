@@ -52,6 +52,23 @@ describe('export settings dialog', () => {
     expect(wrapper.emitted('export-training-data')).toHaveLength(1)
   })
 
+  it('offers original-page transcription and hides settings that cannot change source geometry', async () => {
+    const wrapper = mountSheet()
+    const dialog = document.querySelector('[role="dialog"]')
+    dialog.querySelector('input[value="original-overlay"]').click()
+    await wrapper.vm.$nextTick()
+    expect(wrapper.props('settings').layout_mode).toBe('original-overlay')
+    expect(dialog.textContent).toContain('Maximum text size')
+    expect(dialog.textContent).toContain('Source page layout')
+    expect(dialog.textContent).toContain('Text Modernization')
+    for (const unused of ['Paper size', 'Margins (inches)', 'Line spacing', 'Automatically fit text', 'Join words split']) {
+      expect(dialog.textContent).not.toContain(unused)
+    }
+    dialog.querySelector('input[value="reading"]').click()
+    await wrapper.vm.$nextTick()
+    expect(dialog.textContent).toContain('Paper size')
+  })
+
   it('supports Escape and removes its listener after unmount', () => {
     const removeListener = vi.spyOn(window, 'removeEventListener')
     const wrapper = mountSheet()

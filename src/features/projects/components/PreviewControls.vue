@@ -43,8 +43,6 @@ const emit = defineEmits([
   'cancel-recording',
   /** Remove the most recently recorded region. */
   'undo-recorded-region',
-  /** Select a region or append it to the reading-order recording. */
-  'activate-region',
   /** Change between the shared mask and a page override. */
   'update:maskScope',
   /** Choose the rectangle drawing or selection tool. */
@@ -135,17 +133,6 @@ const tools = [
       <h3 class="text-sm font-semibold">Reading order</h3>
       <p v-if="!regionCount" class="text-xs leading-5 text-brand-500">The whole page is eligible for OCR. Add text regions to control the order of columns or articles.</p>
       <p v-else class="text-xs leading-5 text-brand-500">Regions are read in their numbered order. Overlapping text belongs to the first region.</p>
-      <ol v-if="regionCount" class="max-h-40 space-y-1 overflow-y-auto" aria-label="Text regions">
-        <li v-for="(_, index) in regionCount" :key="index">
-          <button type="button" class="preview-control flex w-full items-center justify-between text-left"
-            :aria-label="`Text region ${index + 1}`" @click="emit('activate-region', index)">
-            <span>Region {{ index + 1 }}</span>
-            <span v-if="recording && recordedOrder.includes(index)" class="font-semibold text-blue-700">
-              {{ recordedOrder.indexOf(index) + 1 }}
-            </span>
-          </button>
-        </li>
-      </ol>
       <template v-if="recording">
         <p role="status" class="rounded-md bg-blue-50 p-3 text-xs leading-5 text-blue-900">
           Click each text region in reading order. {{ recordedOrder.length }} of {{ regionCount }} selected.
@@ -159,7 +146,7 @@ const tools = [
           <button type="button" class="preview-control" @click="emit('cancel-recording')">Cancel recording</button>
         </div>
       </template>
-      <button v-else type="button" class="preview-control w-full" :disabled="regionCount < 2"
+      <button v-else type="button" class="preview-control w-full" :disabled="maskEditingDisabled || regionCount < 2"
         @click="emit('start-recording')">Record reading order</button>
     </section>
   </aside>

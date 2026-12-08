@@ -198,7 +198,7 @@ class ExportPdfRequest(BaseModel):
     Font sizes are points, margins are inches, and line_spacing is a font-size
     multiplier. Export code owns the rendering rules for each layout mode.
     """
-    layout_mode: Literal["source-lines", "reading"] = "source-lines"
+    layout_mode: Literal["source-lines", "reading", "original-overlay"] = "source-lines"
     font_family: Literal["Times-Roman", "Helvetica", "Courier"] = "Times-Roman"
     font_size: float = 12.0
     line_spacing: float = 1.35

@@ -53,6 +53,8 @@ describe('PDF preview mask integration', () => {
     await draw(svg, [320, 130], [470, 800])
     await wrapper.setProps({ pageMasks: wrapper.emitted('update:pageMasks').at(-1)[0] })
     expect(wrapper.findAll('svg text').map(node => node.text())).toEqual(['1', '2'])
+    expect(wrapper.find('ol[aria-label="Text regions"]').exists()).toBe(false)
+    expect(wrapper.findAll('button').some(button => /^Region \d+$/.test(button.text()))).toBe(false)
     await wrapper.findAll('button').find(b => b.text() === 'Record reading order').trigger('click')
     expect(wrapper.findAll('svg text')).toHaveLength(0)
     const click = { button: 0, isPrimary: true, pointerId: 1 }

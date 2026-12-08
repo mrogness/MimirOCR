@@ -36,7 +36,8 @@ def _pdf_response(project_id: int, request: ExportPdfRequest, db: Session) -> St
         if not project:
             raise HTTPException(status_code=404, detail="Project not found")
         pages = repository.list_project_pages(db, project_id=project_id)
-        return _response(build_pdf(str(project.name or ""), pages, request))
+        return _response(build_pdf(str(project.name or ""), pages, request,
+                                   source_pdf_path=project.source_pdf_path))
     except ExportError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
 

@@ -1,4 +1,4 @@
-"""Render corrected OCR text as source-line or reflowed reading PDFs.
+"""Render corrected OCR text as source-line, reading, or original-page overlay PDFs.
 
 Page geometry arrives in image pixels; layout code converts it to PDF points.
 ExportPdfRequest controls font, page size, normalization, and fitting behavior.
@@ -520,13 +520,14 @@ def ensure_pdf_dependency() -> None:
         )
 
 
-def build_pdf(project_name: str, db_pages: list, request: ExportPdfRequest) -> ExportArtifact:
-    """Render persisted review text with source-line or reading/reflow layout.
+def build_pdf(project_name: str, db_pages: list, request: ExportPdfRequest, *, source_pdf_path: str | None = None) -> ExportArtifact:
+    """Render persisted review text with text-only layout or a positioned source overlay.
 
     Args:
         project_name: Display name used to derive the download filename.
         db_pages: Persisted pages with their line records and image dimensions.
         request: Font, paper, margins, text normalization, and fitting settings.
+        source_pdf_path: Original document required for the positioned overlay export.
 
     Returns:
         ExportArtifact: An in-memory PDF stream with filename and media type.
@@ -538,6 +539,12 @@ def build_pdf(project_name: str, db_pages: list, request: ExportPdfRequest) -> E
     ensure_pdf_dependency()
     if not db_pages:
         raise ExportError(status_code=400, detail="No OCR pages available for export")
+
+    if request.layout_mode == "original-overlay":
+        from backend.exporting.overlay_pdf import render_overlay_pdf
+
+        return ExportArtifact(render_overlay_pdf(db_pages, request, source_pdf_path),
+                              _pdf_export_filename(project_name), "application/pdf")
 
     page_size = PAGE_SIZES[request.page_size]
     page_width_pt, page_height_pt = page_size

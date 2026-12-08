@@ -24,9 +24,13 @@ def export_client(tmp_path):
     sessions = sessionmaker(bind=engine)
     image = tmp_path / "line.png"
     image.write_bytes(b"line image bytes")
+    source = tmp_path / "source.pdf"
+    with fitz.open() as document:
+        document.new_page(width=500, height=600)
+        document.save(source)
     bbox = json.dumps({"x_min": 10, "y_min": 10, "x_max": 400, "y_max": 30})
     with sessions() as db:
-        db.add_all([Project(id=1, name="My Book!"), Project(id=2, name="Empty")])
+        db.add_all([Project(id=1, name="My Book!", source_pdf_path=str(source)), Project(id=2, name="Empty")])
         db.add_all([Page(id=10, project_id=1, page_number=0, width=1000, height=1200),
                     Page(id=20, project_id=2, page_number=0, width=1000, height=1200)])
         db.add_all([
@@ -125,3 +129,36 @@ def test_source_layout_preserves_both_sides_of_a_spread(export_client):
         assert document.page_count == 2
         assert "Æble" in document[0].get_text()
         assert document[1].get_text().strip() == ""
+
+
+@pytest.fixture
+def positioned_export_client(export_client):
+    generator = export_client.app.dependency_overrides[get_db]()
+    db = next(generator)
+    try:
+        db.delete(db.get(Line, 103))
+        db.get(Line, 101).bounding_box = json.dumps({"x_min": 10, "y_min": 60, "x_max": 400, "y_max": 90})
+        db.commit()
+        yield export_client
+    finally:
+        generator.close()
+
+
+@pytest.mark.parametrize("method", ["GET", "POST"])
+def test_original_overlay_is_available_through_both_export_routes(positioned_export_client, method):
+    options = {"layout_mode": "original-overlay", "spread_mode": "single"}
+    response = (positioned_export_client.get("/export/projects/1/pdf", params=options) if method == "GET"
+                else positioned_export_client.post("/export/projects/1/pdf", json=options))
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/pdf"
+    assert response.headers["content-disposition"] == 'attachment; filename="My_Book_export.pdf"'
+    with fitz.open(stream=response.content, filetype="pdf") as document:
+        assert document[0].rect == fitz.Rect(0, 0, 500, 600)
+        assert "Æble, ø og Å" in document[0].get_text()
+        assert "wrong" not in document[0].get_text()
+
+
+def test_overlay_route_reports_unpositioned_text(export_client):
+    response = export_client.post("/export/projects/1/pdf", json={"layout_mode": "original-overlay", "spread_mode": "single"})
+    assert response.status_code == 422
+    assert "line 103" in response.json()["detail"]

@@ -371,7 +371,7 @@ onBeforeUnmount(() => {
         @update:threshold="emit('update:threshold', $event)"
         :region-count="currentMask.include.length" :recording="recording" :recorded-order="recordedOrder" :can-finish-recording="canFinishRecording"
         @start-recording="startReadingOrder" @finish-recording="finishRecording" @cancel-recording="cancelRecording"
-        @undo-recorded-region="undoRecordedRegion" @activate-region="activateRegion"
+        @undo-recorded-region="undoRecordedRegion"
         @remove-selected="removeSelected" @reset-scope="resetScope" @inherit-shared="inheritSharedMask" />
     </div>
   </div>
