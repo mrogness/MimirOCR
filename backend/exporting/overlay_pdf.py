@@ -145,9 +145,15 @@ def render_overlay_pdf(db_pages, request, source_pdf_path):
         # into this in-memory copy before copying page content.
         source.bake()
         font = fitz.Font({"Times-Roman": "tiro", "Helvetica": "helv", "Courier": "cour"}[request.font_family])
-        count = 0
-        for page in sorted(db_pages, key=lambda item: item.page_number):
+        ordered_pages = sorted(db_pages, key=lambda item: item.page_number)
+        # show_pdf_page caches a graft map sized for its source PDF's object
+        # table. Finish building that source before any output page copies it;
+        # adding further source pages can otherwise cause FzErrorArgument:
+        # "source object number out of range" on a later nonblank page.
+        for page in ordered_pages:
             _copy_visible_page(source, page.page_number, normalized, fitz)
+        count = 0
+        for page in ordered_pages:
             count += _render_page(output, normalized, page.page_number, page, request, font, fitz)
         if not count:
             raise ExportError(status_code=400, detail="No usable OCR text available for PDF export")

@@ -162,3 +162,26 @@ def test_overlay_route_reports_unpositioned_text(export_client):
     response = export_client.post("/export/projects/1/pdf", json={"layout_mode": "original-overlay", "spread_mode": "single"})
     assert response.status_code == 422
     assert "line 103" in response.json()["detail"]
+
+
+def test_unexpected_overlay_error_reaches_browser_as_json_with_cors(monkeypatch, caplog):
+    from types import SimpleNamespace
+    from backend.main import app
+    from backend.api.routes import export
+    from backend.exporting import overlay_pdf
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("source object number out of range")
+
+    monkeypatch.setitem(app.dependency_overrides, get_db, lambda: object())
+    monkeypatch.setattr(export.repository, "get_project", lambda *args, **kwargs:
+                        SimpleNamespace(name="Test", source_pdf_path="test.pdf"))
+    monkeypatch.setattr(export.repository, "list_project_pages", lambda *args, **kwargs: [object()])
+    monkeypatch.setattr(overlay_pdf, "render_overlay_pdf", fail)
+    client = TestClient(app, raise_server_exceptions=False)
+    response = client.get("/export/projects/16/pdf", params={"layout_mode": "original-overlay"},
+                          headers={"Origin": "http://localhost:1420"})
+    assert response.status_code == 500
+    assert response.headers["access-control-allow-origin"] == "http://localhost:1420"
+    assert "source object number out of range" in response.json()["detail"]
+    assert "Original-page PDF export failed" in caplog.text

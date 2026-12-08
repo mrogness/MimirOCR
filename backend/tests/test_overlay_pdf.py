@@ -144,3 +144,29 @@ def test_empty_pages_and_empty_spread_sides_are_retained(tmp_path):
         assert len(document) == 4
         assert "Only left" in document[0].get_text()
         assert all(not page.get_text().strip() for page in list(document)[1:])
+
+
+@pytest.mark.parametrize("spread", ["single", "split-spread"])
+@pytest.mark.parametrize("rotation", [0, 90])
+def test_multiple_nonblank_pages_do_not_invalidate_source_graft_maps(tmp_path, spread, rotation):
+    path = tmp_path / "multiple-nonblank-pages.pdf"
+    with fitz.open() as document:
+        for number in range(3):
+            page = document.new_page(width=300, height=400)
+            page.draw_rect(fitz.Rect(10, 200, 100, 300), fill=(.3, number*.2, .4))
+            page.insert_text((20, 50), f"Original page {number + 1}")
+            page.set_rotation(rotation)
+        document.save(path)
+    source_bytes = path.read_bytes()
+    width, height = (400, 300) if rotation else (300, 400)
+    pages = [SimpleNamespace(page_number=number, width=width, height=height,
+                             lines=[line(number + 1, 1, f"Corrected page {number + 1}", (20, 30, 140, 60))])
+             for number in range(3)]
+    request = ExportPdfRequest(layout_mode="original-overlay", spread_mode=spread)
+    artifact = build_pdf("Multiple pages", pages, request, source_pdf_path=str(path))
+    with fitz.open(stream=artifact.buffer.getvalue(), filetype="pdf") as document:
+        stride = 2 if spread == "split-spread" else 1
+        assert len(document) == 3 * stride
+        for number in range(3):
+            assert f"Corrected page {number + 1}" in document[number * stride].get_text()
+    assert path.read_bytes() == source_bytes

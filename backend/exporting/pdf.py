@@ -6,6 +6,7 @@ ExportPdfRequest controls font, page size, normalization, and fitting behavior.
 from __future__ import annotations
 
 import json
+import logging
 import re
 from dataclasses import dataclass
 from io import BytesIO
@@ -22,6 +23,8 @@ from backend.exporting.common import ExportArtifact, ExportError
 if TYPE_CHECKING:
     from backend.api.schemas import ExportPdfRequest
 from backend.exporting.reflow import build_source_regions, infer_reflow_paragraphs
+
+logger = logging.getLogger(__name__)
 
 # Fallback constants keep route imports safe in environments where reportlab
 # is intentionally not installed (e.g., model-free/docs CI jobs).
@@ -543,8 +546,18 @@ def build_pdf(project_name: str, db_pages: list, request: ExportPdfRequest, *, s
     if request.layout_mode == "original-overlay":
         from backend.exporting.overlay_pdf import render_overlay_pdf
 
-        return ExportArtifact(render_overlay_pdf(db_pages, request, source_pdf_path),
-                              _pdf_export_filename(project_name), "application/pdf")
+        try:
+            buffer = render_overlay_pdf(db_pages, request, source_pdf_path)
+        except ExportError:
+            raise
+        except Exception as exc:
+            # Keep failures inside the HTTP exception boundary so CORS headers
+            # reach the desktop UI instead of masking PDF errors as lost connectivity.
+            logger.exception("Original-page PDF export failed for project %s", project_name)
+            raise ExportError(status_code=500, detail=(
+                f"Original PDF export failed ({type(exc).__name__}): {exc}"
+            )) from exc
+        return ExportArtifact(buffer, _pdf_export_filename(project_name), "application/pdf")
 
     page_size = PAGE_SIZES[request.page_size]
     page_width_pt, page_height_pt = page_size
