@@ -1,5 +1,6 @@
 """Exercise real export builders through HTTP, with isolated SQLite records."""
 from io import BytesIO
+import asyncio
 import json
 import zipfile
 import fitz
@@ -12,8 +13,9 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from backend.api.deps import get_db
-from backend.api.routes.export import router
+from backend.api.routes.export import _response, router
 from backend.exporting import pdf
+from backend.exporting.common import ExportArtifact
 from backend.persistence.models import Base, Line, Page, Project
 
 
@@ -68,6 +70,26 @@ def test_pdf_get_and_post_preserve_export_headers_and_generate_pdf(export_client
         assert response.headers["content-disposition"] == 'attachment; filename="My-Book!-export.pdf"'
         assert response.content.startswith(b"%PDF-")
         assert response.content.rstrip().endswith(b"%%EOF")
+        assert int(response.headers["content-length"]) == len(response.content)
+
+
+@pytest.mark.parametrize("media_type,filename", [("application/pdf", "book-export.pdf"), ("application/zip", "training.zip")])
+def test_binary_download_uses_bounded_blocks_and_preserves_every_byte(media_type, filename):
+    payload = bytes(range(256)) * 4096 + b"\x00\nlast block\xff"
+    buffer = BytesIO(payload)
+    response = _response(ExportArtifact(buffer, filename, media_type))
+
+    async def collect():
+        return [chunk async for chunk in response.body_iterator]
+
+    chunks = asyncio.run(collect())
+    assert len(chunks) == 5
+    assert [len(chunk) for chunk in chunks[:4]] == [256 * 1024] * 4
+    assert b"".join(chunks) == payload
+    assert response.headers["content-length"] == str(len(payload))
+    assert response.headers["content-type"] == media_type
+    assert filename in response.headers["content-disposition"]
+    assert buffer.closed
 
 
 def test_training_export_preserves_filenames_corrected_text_and_pair_order(export_client):

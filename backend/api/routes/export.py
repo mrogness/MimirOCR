@@ -1,4 +1,6 @@
 """HTTP adapters for PDF and training-data exports."""
+from collections.abc import Iterator
+from io import BytesIO
 from urllib.parse import quote
 from uuid import UUID
 
@@ -18,6 +20,15 @@ from backend.services.export_progress import export_progress
 router = APIRouter(prefix="/export", tags=["export"])
 
 
+def _download_chunks(buffer: BytesIO) -> Iterator[bytes]:
+    """Transfer binary exports in bounded blocks rather than newline-delimited fragments."""
+    try:
+        while chunk := buffer.read(256 * 1024):
+            yield chunk
+    finally:
+        buffer.close()
+
+
 def _response(artifact: ExportArtifact) -> StreamingResponse:
     """Stream an export buffer with its media type and attachment filename."""
     # HTTP headers use Latin-1. Supply the full Unicode name using RFC 5987,
@@ -26,10 +37,13 @@ def _response(artifact: ExportArtifact) -> StreamingResponse:
     disposition = f'attachment; filename="{fallback}"'
     if fallback != artifact.filename:
         disposition += "; filename*=UTF-8''" + quote(artifact.filename, safe="")
+    # Iterating BytesIO directly reads binary data by newline, causing a thread
+    # handoff and HTTP body send for every tiny fragment in compressed PDFs.
+    size = artifact.buffer.getbuffer().nbytes - artifact.buffer.tell()
     return StreamingResponse(
-        artifact.buffer,
+        _download_chunks(artifact.buffer),
         media_type=artifact.media_type,
-        headers={"Content-Disposition": disposition},
+        headers={"Content-Disposition": disposition, "Content-Length": str(size)},
     )
 
 
