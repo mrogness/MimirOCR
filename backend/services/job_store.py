@@ -35,7 +35,7 @@ class OcrJobRecord:
     """Mutable status snapshot exposed to frontend OCR polling."""
     job_id: str
     project_id: int
-    upload_id: str
+    upload_id: str | None
     status: str
     phase: str
     progress: int
@@ -96,7 +96,7 @@ class JobStore:
         with self._lock:
             return self._uploads.pop(upload_id, None)
 
-    def create_job(self, project_id: int, upload_id: str) -> OcrJobRecord:
+    def create_job(self, project_id: int, upload_id: str | None) -> OcrJobRecord:
         """Prune retained records and create a queued job snapshot with a new opaque job ID."""
         job_id = str(uuid.uuid4())
         record = OcrJobRecord(

@@ -22,6 +22,10 @@ defineProps({
   isAnalyzingDpi: { type: Boolean, default: false },
   /** Browser File selected for the next upload, or null when using only the stored source preview. */
   selectedPdf: { type: Object, default: null },
+  /** Whether the project has a saved source that can be processed without another upload. */
+  hasSavedPdf: { type: Boolean, default: false },
+  /** Whether a successful rerun will replace an existing review transcription. */
+  hasOcrOutput: { type: Boolean, default: false },
   /** Whether any project currently owns the shared backend OCR runtime. */
   hasActiveOcrJob: { type: Boolean, default: false },
   /** Shared backend connection phase, such as connecting, connected, restarting, or disconnected. */
@@ -62,12 +66,15 @@ const emit = defineEmits([
       <div class="mt-auto flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center">
         <button
           class="rounded bg-brand-900 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50"
-          :disabled="isUploading || isAnalyzingDpi || !selectedPdf || hasActiveOcrJob || backendConnection !== 'connected'"
+          :disabled="isUploading || isAnalyzingDpi || (!selectedPdf && !hasSavedPdf) || hasActiveOcrJob || backendConnection !== 'connected'"
           @click="emit('submit')"
         >
-          {{ isAnalyzingDpi ? 'Analyzing PDF...' : isUploading ? 'Submitting...' : 'Submit and Process' }}
+          {{ isAnalyzingDpi ? 'Analyzing PDF...' : isUploading ? 'Submitting...' : selectedPdf ? 'Upload and Run OCR' : 'Run OCR' }}
         </button>
         <p v-if="activeJobMessage" class="text-xs text-amber-700">{{ activeJobMessage }}</p>
+        <p v-else-if="hasOcrOutput && !selectedPdf" class="text-xs text-brand-600">
+          A successful rerun replaces the current transcription and corrections.
+        </p>
       </div>
     </div>
 

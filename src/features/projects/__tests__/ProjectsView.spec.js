@@ -14,7 +14,7 @@ import { useExportPdf } from '../../review/composables/useExportPdf'
 import { getProjectSettings } from '../../../shared/services/appSettings'
 
 describe('project upload and OCR workflow', () => {
-  let wrapper, router, started, completed, failUpload
+  let wrapper, router, started, completed, failUpload, saved
   function button(text) { return wrapper.findAll('button').find(b => b.text().trim() === text) }
   beforeEach(async () => {
     vi.useFakeTimers()
@@ -23,15 +23,21 @@ describe('project upload and OCR workflow', () => {
     started = false
     completed = false
     failUpload = false
+    saved = false
     useBackendRuntime().applyBackendRuntime({ backend_instance_id: 'test', performance: { profile: 'balanced' } })
     backendFetch.mockReset().mockImplementation(async (path, init = {}) => {
       if (path === '/system/runtime') return jsonResponse({
         backend_instance_id: 'test', performance: { profile: 'balanced' },
         active_job: started && !completed ? { job_id: 'job', project_id: 7 } : null,
       })
-      if (path === '/projects/7') return jsonResponse({ id: 7, name: 'Book', ocr_last_status: completed ? 'succeeded' : started ? 'running' : null })
+      if (path === '/projects/7') return jsonResponse({ id: 7, name: 'Book', source_pdf_name: saved ? 'book.pdf' : null, has_ocr_output: completed, ocr_last_status: completed ? 'succeeded' : started ? 'running' : null })
       if (path === '/files/analyze-pdf-dpi') return jsonResponse({ recommended_dpi: 300 })
-      if (path.endsWith('/upload-pdf')) return failUpload ? jsonResponse({ detail: 'Storage unavailable' }, 500) : jsonResponse({ upload_id: 'upload', filename: 'book.pdf' })
+      if (path.endsWith('/upload-pdf')) {
+        if (failUpload) return jsonResponse({ detail: 'Storage unavailable' }, 500)
+        saved = true
+        return jsonResponse({ upload_id: 'upload', filename: 'book.pdf' })
+      }
+      if (path.endsWith('/source-pdf')) return { ok: true, blob: async () => new Blob(['pdf'], { type: 'application/pdf' }) }
       if (path === '/ocr/projects/7/jobs' && init.method === 'POST') {
         started = true
         return jsonResponse({ job_id: 'job' })
@@ -94,7 +100,7 @@ describe('project upload and OCR workflow', () => {
     expect(preview.props('threshold')).toBe(205)
     expect(getProjectSettings(7).binarizationThreshold).toBe(205)
     expect(wrapper.getComponent({ name: 'OcrSettingsPanel' }).text()).not.toContain('Binarization Threshold')
-    await button('Submit and Process').trigger('click')
+    await button('Upload and Run OCR').trigger('click')
     await flushPromises()
     const start = backendFetch.mock.calls.find(([path, init]) => path === '/ocr/projects/7/jobs' && init?.method === 'POST')
     expect(JSON.parse(start[1].body).config.binarization_threshold).toBe(205)
@@ -103,7 +109,7 @@ describe('project upload and OCR workflow', () => {
   })
 
   it('submits the selected file, shows progress and enables navigation to review on completion', async () => {
-    const submit = button('Submit and Process')
+    const submit = button('Upload and Run OCR')
     expect(submit.element.disabled).toBe(false)
     await submit.trigger('click')
     await flushPromises()
@@ -128,16 +134,16 @@ describe('project upload and OCR workflow', () => {
 
   it('shows upload failure and allows a retry without creating an OCR job', async () => {
     failUpload = true
-    await button('Submit and Process').trigger('click')
+    await button('Upload and Run OCR').trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('Storage unavailable')
     expect(wrapper.get('#project-progress-panel [role="alert"]').text()).toContain('Storage unavailable')
     expect(started).toBe(false)
-    expect(button('Submit and Process').element.disabled).toBe(false)
+    expect(button('Upload and Run OCR').element.disabled).toBe(false)
     await wrapper.get('[aria-label="Collapse OCR progress"]').trigger('click')
-    expect(button('Submit and Process').isVisible()).toBe(true)
+    expect(button('Upload and Run OCR').isVisible()).toBe(true)
     failUpload = false
-    await button('Submit and Process').trigger('click')
+    await button('Upload and Run OCR').trigger('click')
     await flushPromises()
     expect(started).toBe(true)
     expect(wrapper.text()).toContain('45%')
@@ -149,7 +155,7 @@ describe('project upload and OCR workflow', () => {
     backendFetch.mockImplementation((path, init) => path.endsWith('/upload-pdf')
       ? pendingUpload.promise : implementation(path, init))
     const preview = wrapper.getComponent({ name: 'PdfSelectionPreview' }).element
-    await button('Submit and Process').trigger('click')
+    await button('Upload and Run OCR').trigger('click')
     await flushPromises()
     expect(started).toBe(false)
     expect(wrapper.get('#project-progress-panel').isVisible()).toBe(true)
@@ -190,8 +196,30 @@ describe('project upload and OCR workflow', () => {
     expect(router.currentRoute.value.name).toBe('projectReview')
   })
 
+  it('reopens a saved PDF and reruns with edited settings without another upload', async () => {
+    saved = true
+    completed = true
+    await router.push('/')
+    await flushPromises()
+    await router.push('/projects/7')
+    await flushPromises()
+    const preview = wrapper.getComponent({ name: 'PdfSelectionPreview' })
+    expect(preview.props('selectedPdf')).toBeNull()
+    expect(button('Run OCR').element.disabled).toBe(false)
+    expect(preview.text()).toContain('replaces the current transcription')
+    preview.vm.$emit('update:threshold', 145)
+    await flushPromises()
+    const before = backendFetch.mock.calls.length
+    await button('Run OCR').trigger('click')
+    await flushPromises()
+    const calls = backendFetch.mock.calls.slice(before)
+    expect(calls.some(([path]) => path.includes('/files/'))).toBe(false)
+    const [, init] = calls.find(([path, init]) => path === '/ocr/projects/7/jobs' && init?.method === 'POST')
+    expect(JSON.parse(init.body)).toEqual({ config: expect.objectContaining({ binarization_threshold: 145 }) })
+  })
+
   it('reopens progress for an active job and respects manual settings edits through completion', async () => {
-    await button('Submit and Process').trigger('click')
+    await button('Upload and Run OCR').trigger('click')
     await flushPromises()
     await router.push('/')
     await flushPromises()

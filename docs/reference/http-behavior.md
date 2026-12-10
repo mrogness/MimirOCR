@@ -24,7 +24,7 @@ status and detail rather than assuming every error has a `message` field.
 | Project read/update/delete and page listing | 404 for an unknown project |
 | PDF upload | 404 for an unknown project; 400 for rejected PDF MIME type; multipart validation may return 422 |
 | DPI analysis | 400 for rejected MIME type or invalid/unreadable PDF |
-| Start OCR | 404 for missing project/upload; 400 for another project's token; 409 when the runtime is reserved |
+| Start OCR | 404 for missing project/upload or absent saved PDF; 400 for another project's token or no saved source; 409 when the runtime is reserved |
 | Get job / list project jobs | 404 for unknown job/project; jobs do not survive API restart |
 | Job transcript | 409 until success; 404 for unknown job or unavailable transcript artifact |
 | Update/delete line | 404 for an unknown line |
@@ -48,9 +48,14 @@ downloads. The transcript endpoint returns JSON with `job_id` and `transcript`.
 
 Project pages and review corrections are durable SQLite records. Upload tokens,
 job snapshots, and runtime gate state are in memory; restart handoff also uses a
-short-lived reservation file. Upload tokens are consumed during admission, so a
-failed/rejected attempt may require another upload. Successful replacement upload
-clears the previous dataset.
+short-lived reservation file. Upload tokens are consumed during admission.
+Omitting `upload_id` (or sending null) reuses the project's persisted PDF, so
+reruns and retries work after a backend restart without uploading again. Job
+responses use a null `upload_id` for these runs. An empty token is invalid.
+Successful replacement upload clears the previous dataset and removes the old
+application-owned source; invalid PDFs and replacements during an active run
+are rejected. `ProjectRead.has_ocr_output` reports retained review pages
+independently of the latest run status, including running or failed reruns.
 
 Domain lines have string IDs and `correct_text`; HTTP lines have integer IDs and
 `corrected_text`. Domain `char_confidence` is an array, while its current HTTP field

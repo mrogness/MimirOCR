@@ -205,19 +205,29 @@ def _busy_error() -> JobStartError:
     )
 
 
-def start_job(project, upload_id: str, request_config, db: Session) -> OcrJobRecord:
-    """Reserve the runtime and start the same background document job."""
+def start_job(project, upload_id: str | None, request_config, db: Session) -> OcrJobRecord:
+    """Run a fresh upload or reuse a persisted source without requiring an in-memory token."""
     project_id = project.id
     reservation: JobReservation | None = runtime_gate.try_begin_job(project_id)
     if reservation is None:
         raise _busy_error()
 
     try:
-        upload = job_store.consume_upload(upload_id)
-        if not upload:
-            raise JobStartError(status_code=404, detail="Upload not found")
-        if upload.project_id != project_id:
-            raise JobStartError(status_code=400, detail="Upload does not belong to this project")
+        if upload_id is not None:
+            upload = job_store.get_upload(upload_id)
+            if not upload:
+                raise JobStartError(status_code=404, detail="Upload not found")
+            if upload.project_id != project_id:
+                raise JobStartError(status_code=400, detail="Upload does not belong to this project")
+            source_path, source_name = upload.stored_path, upload.filename
+            job_store.consume_upload(upload_id)
+        else:
+            source_path = project.source_pdf_path
+            if not source_path:
+                raise JobStartError(status_code=400, detail="Choose a PDF before running OCR.")
+            if not Path(source_path).is_file():
+                raise JobStartError(status_code=404, detail="The saved PDF is missing. Use Replace PDF to select it again.")
+            source_name = project.source_pdf_name or Path(source_path).name
 
         repository.mark_project_ocr_started(db, project)
         job = job_store.create_job(project_id=project_id, upload_id=upload_id)
@@ -230,8 +240,8 @@ def start_job(project, upload_id: str, request_config, db: Session) -> OcrJobRec
                 "job_id": job.job_id,
                 "project_id": project_id,
                 "project_name": project.name,
-                "source_pdf_path": upload.stored_path,
-                "source_pdf_name": upload.filename,
+                "source_pdf_path": source_path,
+                "source_pdf_name": source_name,
                 "request_config": request_config,
             },
             daemon=True,

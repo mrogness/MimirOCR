@@ -37,6 +37,7 @@ class ProjectRead(ProjectBase):
     ocr_run_count: int = 0
     ocr_last_status: str | None = None
     ocr_last_elapsed_seconds: float | None = None
+    has_ocr_output: bool = False
 
 
 class ProjectsListResponse(BaseModel):
@@ -161,8 +162,8 @@ class OCRConfigOverride(BaseModel):
 
 
 class OcrJobStartRequest(BaseModel):
-    """Stored upload token and optional configuration overrides for a new OCR run."""
-    upload_id: str
+    """Optional fresh upload token; omit it to rerun the project's saved PDF with new settings."""
+    upload_id: str | None = Field(default=None, min_length=1)
     config: OCRConfigOverride = Field(default_factory=OCRConfigOverride)
 
 
@@ -170,7 +171,7 @@ class OcrJobResponse(BaseModel):
     """Polling snapshot with lifecycle status, phase, progress, and page counts."""
     job_id: str
     project_id: int
-    upload_id: str
+    upload_id: str | None
     status: str
     phase: str
     progress: int

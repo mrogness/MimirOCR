@@ -317,7 +317,7 @@ List retained job snapshots newest first after verifying that the project exists
 
 ## POST `/ocr/projects/{project_id}/jobs` { #post-ocr-projects-project-id-jobs }
 
-Admit and start an OCR job for an existing project and upload token.
+Start OCR from a fresh upload token or the project's saved PDF when the token is omitted.
 
 The job service reserves the runtime and starts background execution. Translate
 admission and validation errors to HTTP responses and return the initial polling
@@ -1341,7 +1341,7 @@ Polling snapshot with lifecycle status, phase, progress, and page counts.
 |---|---|---|---|
 | `job_id` | True | `string` |  |
 | `project_id` | True | `integer` |  |
-| `upload_id` | True | `string` |  |
+| `upload_id` | True | `string` or `null` |  |
 | `status` | True | `string` |  |
 | `phase` | True | `string` |  |
 | `progress` | True | `integer` |  |
@@ -1372,7 +1372,14 @@ Polling snapshot with lifecycle status, phase, progress, and page counts.
       "title": "Project Id"
     },
     "upload_id": {
-      "type": "string",
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
       "title": "Upload Id"
     },
     "status": {
@@ -1518,11 +1525,11 @@ Polling snapshot with lifecycle status, phase, progress, and page counts.
 
 ### OcrJobStartRequest { #schema-ocrjobstartrequest }
 
-Stored upload token and optional configuration overrides for a new OCR run.
+Optional fresh upload token; omit it to rerun the project's saved PDF with new settings.
 
 | Field | Required | Schema | Details |
 |---|---|---|---|
-| `upload_id` | True | `string` |  |
+| `upload_id` | False | `string` or `null` |  |
 | `config` | False | [OCRConfigOverride](#schema-ocrconfigoverride) |  |
 
 <details markdown="1">
@@ -1532,7 +1539,15 @@ Stored upload token and optional configuration overrides for a new OCR run.
 {
   "properties": {
     "upload_id": {
-      "type": "string",
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "null"
+        }
+      ],
       "title": "Upload Id"
     },
     "config": {
@@ -1540,11 +1555,8 @@ Stored upload token and optional configuration overrides for a new OCR run.
     }
   },
   "type": "object",
-  "required": [
-    "upload_id"
-  ],
   "title": "OcrJobStartRequest",
-  "description": "Stored upload token and optional configuration overrides for a new OCR run."
+  "description": "Optional fresh upload token; omit it to rerun the project's saved PDF with new settings."
 }
 ```
 
@@ -2143,6 +2155,7 @@ Persistent project metadata, source-file information, and most recent OCR-run su
 | `ocr_run_count` | False | `integer` | default: `0` |
 | `ocr_last_status` | False | `string` or `null` |  |
 | `ocr_last_elapsed_seconds` | False | `number` or `null` |  |
+| `has_ocr_output` | False | `boolean` | default: `false` |
 
 <details markdown="1">
 <summary>JSON schema definition</summary>
@@ -2230,6 +2243,11 @@ Persistent project metadata, source-file information, and most recent OCR-run su
         }
       ],
       "title": "Ocr Last Elapsed Seconds"
+    },
+    "has_ocr_output": {
+      "type": "boolean",
+      "title": "Has Ocr Output",
+      "default": false
     }
   },
   "type": "object",

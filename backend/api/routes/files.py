@@ -1,5 +1,6 @@
 """Upload source PDFs and analyze scan resolution before OCR job submission."""
 import asyncio
+from collections.abc import Iterator
 from contextlib import suppress
 from pathlib import Path
 import shutil
@@ -16,8 +17,32 @@ from backend.api.schemas import PdfDpiAnalysisResponse, UploadedPdfResponse
 from backend.services.job_store import job_store
 from backend.runtime.paths import get_output_dir, get_temp_dir, get_uploads_dir
 from backend.services.pdf_dpi import PdfDpiAnalysisError, analyze_pdf_dpi
+from backend.runtime.gate import runtime_gate
 
 router = APIRouter(prefix="/files", tags=["files"])
+
+
+def _reserve_pdf_replacement(project_id: int) -> Iterator[None]:
+    """Prevent a replacement from deleting a PDF or output while OCR owns the runtime."""
+    reservation = runtime_gate.try_begin_job(project_id)
+    if reservation is None:
+        raise HTTPException(status_code=409, detail="Wait for the active OCR run or backend restart before replacing a PDF.")
+    try:
+        yield
+    finally:
+        runtime_gate.release_reservation(reservation)
+
+
+def _validate_pdf(data: bytes) -> None:
+    """Reject invalid, empty, or locked replacements before changing the saved project."""
+    import pymupdf
+
+    try:
+        with pymupdf.open(stream=data, filetype="pdf") as document:
+            if not document.is_pdf or document.needs_pass or not document.page_count:
+                raise ValueError("PDF must be unlocked and contain pages")
+    except (RuntimeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="Choose a valid, unlocked PDF containing at least one page.") from exc
 
 
 def _cleanup_project_artifacts(project_id: int, source_pdf_path: str) -> None:
@@ -93,6 +118,7 @@ async def upload_pdf_for_project(
     project_id: int,
     file: Annotated[UploadFile, File(description="A PDF file")],
     db: Session = Depends(get_db),
+    reservation: None = Depends(_reserve_pdf_replacement),
 ) -> UploadedPdfResponse:
     """Store a replacement PDF, clear the previous OCR dataset, and return an upload token.
 
@@ -111,6 +137,7 @@ async def upload_pdf_for_project(
     # Read and save the replacement before changing the existing project dataset.
     # A failed read, directory creation, or write must preserve prior corrections.
     pdf_bytes = await file.read()
+    _validate_pdf(pdf_bytes)
     upload_dir = get_uploads_dir()
     upload_dir.mkdir(parents=True, exist_ok=True)
 

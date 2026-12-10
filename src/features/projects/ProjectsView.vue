@@ -62,6 +62,7 @@ const {
 const selectedPdfPreviewUrl = ref('')
 const sourcePdfPreviewUrl = ref('')
 const sourcePdfPreviewError = ref('')
+let sourcePreviewRequestId = 0
 
 const activePdfPreviewUrl = computed(() => selectedPdfPreviewUrl.value || sourcePdfPreviewUrl.value)
 const hasActivePdfPreview = computed(() => Boolean(String(activePdfPreviewUrl.value || '').trim()))
@@ -145,6 +146,8 @@ function clearSourcePdfPreviewUrl() {
  * feedback.
  */
 async function loadSourcePdfPreview() {
+  const requestId = ++sourcePreviewRequestId
+  const projectId = project.value?.id
   clearSourcePdfPreviewUrl()
   sourcePdfPreviewError.value = ''
 
@@ -153,18 +156,21 @@ async function loadSourcePdfPreview() {
   }
 
   try {
-    const response = await backendFetch(`/projects/${project.value.id}/source-pdf`)
+    const response = await backendFetch(`/projects/${projectId}/source-pdf`)
+    if (requestId !== sourcePreviewRequestId) return
     if (!response.ok) {
+      sourcePdfPreviewError.value = 'The saved PDF is unavailable. Use Replace PDF in project settings to select it again.'
       return
     }
 
     const blob = await response.blob()
+    if (requestId !== sourcePreviewRequestId) return
     if (blob.type && blob.type !== 'application/pdf') {
       return
     }
     sourcePdfPreviewUrl.value = URL.createObjectURL(blob)
   } catch (_err) {
-    sourcePdfPreviewError.value = 'Unable to load previous PDF preview.'
+    if (requestId === sourcePreviewRequestId) sourcePdfPreviewError.value = 'Unable to load the saved PDF preview.'
   }
 }
 
@@ -179,9 +185,10 @@ watch(
   [
     () => project.value?.id ?? null,
     () => project.value?.source_pdf_name ?? null,
+    () => project.value?.source_pdf_path ?? null,
   ],
-  ([projectId, sourcePdfName], [previousProjectId, previousSourcePdfName]) => {
-    if (projectId === previousProjectId && sourcePdfName === previousSourcePdfName) {
+  (current, previous) => {
+    if (current.every((value, index) => value === previous[index])) {
       return
     }
     void loadSourcePdfPreview()
@@ -190,6 +197,7 @@ watch(
 )
 
 onBeforeUnmount(() => {
+  sourcePreviewRequestId++
   clearSelectedPdfPreviewUrl()
   clearSourcePdfPreviewUrl()
 })
@@ -271,6 +279,7 @@ onBeforeUnmount(() => {
                     :is-renaming="isRenaming"
                     :selected-pdf="selectedPdf"
                     :active-pdf-display-name="activePdfDisplayName"
+                    :is-busy="isUploading || hasActiveOcrJob || backendConnection !== 'connected'"
                     @update:rename-input="renameInput = $event"
                     @pdf-selected="onPdfSelected"
                   />
@@ -330,6 +339,8 @@ onBeforeUnmount(() => {
                 :is-uploading="isUploading"
                 :is-analyzing-dpi="isAnalyzingDpi"
                 :selected-pdf="selectedPdf"
+                :has-saved-pdf="Boolean(project?.source_pdf_name || project?.source_pdf_path)"
+                :has-ocr-output="canOpenReview"
                 :has-active-ocr-job="hasActiveOcrJob"
                 :backend-connection="backendConnection"
                 :active-job-message="activeJobMessage"
@@ -337,6 +348,7 @@ onBeforeUnmount(() => {
                 @submit="submitOcrJob"
               />
               <div v-if="!hasActivePdfPreview" class="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
+                <p v-if="sourcePdfPreviewError" role="alert" class="text-sm text-red-700">{{ sourcePdfPreviewError }}</p>
                 <h2 class="text-lg font-semibold text-brand-800">Choose a PDF to begin</h2>
                 <p class="max-w-sm text-sm leading-6 text-brand-500">Select your document in project settings, then use the preview to set its OCR area.</p>
                 <button type="button" class="rounded-md border border-brand-300 px-4 py-2 text-sm font-medium text-brand-800 hover:bg-brand-50"

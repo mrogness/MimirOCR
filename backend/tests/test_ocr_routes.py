@@ -11,7 +11,8 @@ from sqlalchemy.pool import StaticPool
 from backend.api.deps import get_db
 from backend.api.routes import ocr as ocr_routes
 from backend.services import ocr_jobs
-from backend.persistence.models import Base, Project
+from backend.persistence.models import Base, Project, Page, Line
+from backend.api.routes import projects as project_routes
 from backend.services.job_store import JobStore
 from backend.runtime.gate import RuntimeGate
 
@@ -44,9 +45,11 @@ def fixture_ocr_api_client():
 
     app = FastAPI()
     app.include_router(ocr_routes.router)
+    app.include_router(project_routes.router)
     app.dependency_overrides[get_db] = override_db
     try:
         with TestClient(app) as client:
+            client.sessions = sessions
             yield client
     finally:
         app.dependency_overrides.clear()
@@ -133,6 +136,60 @@ def test_start_job_upload_validation_errors(ocr_api_client):
         json={"upload_id": wrong_upload.upload_id, "config": {}},
     )
     assert mismatch.status_code == 400
+    assert ocr_routes.job_store.get_upload(wrong_upload.upload_id) is not None
+
+
+def test_saved_source_survives_empty_token_store_and_supports_repeated_runs(ocr_api_client, tmp_path, monkeypatch):
+    source = tmp_path / "saved.pdf"
+    source.write_bytes(b"stored source")
+    with ocr_api_client.sessions() as db:
+        project = db.get(Project, 1)
+        project.source_pdf_path, project.source_pdf_name = str(source), "saved.pdf"
+        db.add(Page(id=10, project_id=1, page_number=0))
+        db.add(Line(id=100, page_id=10, corrected_text="Retain my correction"))
+        db.commit()
+    calls = []
+
+    class HoldThread:
+        def __init__(self, **kwargs):
+            calls.append(kwargs["kwargs"])
+
+        def start(self):
+            pass
+
+    monkeypatch.setattr(ocr_jobs, "Thread", HoldThread)
+    config = {"dpi": 400, "binarization_threshold": 145, "page_masks": {"pages": {"1": {
+        "include": [{"x0": .1, "y0": .1, "x1": .8, "y1": .8}],
+    }}}}
+    job_ids = []
+    for _ in range(2):
+        response = ocr_api_client.post("/ocr/projects/1/jobs", json={"config": config})
+        assert response.status_code == 200, response.text
+        assert response.json()["upload_id"] is None
+        job_ids.append(response.json()["job_id"])
+        busy = ocr_api_client.post("/ocr/projects/1/jobs", json={})
+        assert busy.status_code == 409
+        ocr_jobs.runtime_gate.finish_job(job_ids[-1])
+    assert len(set(job_ids)) == 2
+    assert all(call["source_pdf_path"] == str(source) for call in calls)
+    assert calls[0]["request_config"].page_masks.for_page(0).include[0].x0 == .1
+    assert calls[0]["request_config"].binarization_threshold == 145
+    assert ocr_api_client.get("/projects/1").json()["has_ocr_output"] is True
+    with ocr_api_client.sessions() as db:
+        assert db.get(Line, 100).corrected_text == "Retain my correction"
+    assert source.read_bytes() == b"stored source"
+
+
+@pytest.mark.parametrize("kind,status", [("unset", 400), ("missing", 404), ("directory", 404)])
+def test_saved_source_validation_releases_gate_without_changing_run_count(ocr_api_client, tmp_path, kind, status):
+    with ocr_api_client.sessions() as db:
+        db.get(Project, 1).source_pdf_path = None if kind == "unset" else str(tmp_path if kind == "directory" else tmp_path / "missing.pdf")
+        db.commit()
+    response = ocr_api_client.post("/ocr/projects/1/jobs", json={})
+    assert response.status_code == status
+    assert "PDF" in response.json()["detail"]
+    assert ocr_jobs.runtime_gate.snapshot()["runtime_state"] == "idle"
+    assert ocr_api_client.get("/projects/1").json()["ocr_run_count"] == 0
 
 
 def test_job_api_rejects_invalid_mask_geometry(ocr_api_client):

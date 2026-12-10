@@ -35,7 +35,7 @@ export function useProjectActions({
     if (!project.value) {
       return false
     }
-    return project.value.ocr_last_status === 'succeeded'
+    return project.value.has_ocr_output === true || project.value.ocr_last_status === 'succeeded'
   })
 
   /**

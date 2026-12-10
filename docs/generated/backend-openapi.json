@@ -676,8 +676,15 @@
             "title": "Transcript Path"
           },
           "upload_id": {
-            "title": "Upload Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upload Id"
           }
         },
         "required": [
@@ -694,19 +701,24 @@
         "type": "object"
       },
       "OcrJobStartRequest": {
-        "description": "Stored upload token and optional configuration overrides for a new OCR run.",
+        "description": "Optional fresh upload token; omit it to rerun the project's saved PDF with new settings.",
         "properties": {
           "config": {
             "$ref": "#/components/schemas/OCRConfigOverride"
           },
           "upload_id": {
-            "title": "Upload Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upload Id"
           }
         },
-        "required": [
-          "upload_id"
-        ],
         "title": "OcrJobStartRequest",
         "type": "object"
       },
@@ -1151,6 +1163,11 @@
               }
             ],
             "title": "Date Modified"
+          },
+          "has_ocr_output": {
+            "default": false,
+            "title": "Has Ocr Output",
+            "type": "boolean"
           },
           "id": {
             "title": "Id",
@@ -2115,7 +2132,7 @@
         ]
       },
       "post": {
-        "description": "Admit and start an OCR job for an existing project and upload token.\n\nThe job service reserves the runtime and starts background execution. Translate\nadmission and validation errors to HTTP responses and return the initial polling\nsnapshot.",
+        "description": "Start OCR from a fresh upload token or the project's saved PDF when the token is omitted.\n\nThe job service reserves the runtime and starts background execution. Translate\nadmission and validation errors to HTTP responses and return the initial polling\nsnapshot.",
         "operationId": "start_ocr_job_ocr_projects__project_id__jobs_post",
         "parameters": [
           {

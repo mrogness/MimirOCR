@@ -10,7 +10,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from backend.services import ocr_jobs
-from backend.persistence.models import Base, Page as DbPage, Project as DbProject
+from backend.persistence.models import Base, Page as DbPage, Project as DbProject, Line as DbLine
 from backend.domain.page import Page
 from backend.domain.ocr_masks import OcrMasks
 from backend.services.job_store import JobStore
@@ -27,6 +27,12 @@ def test_run_ocr_job_with_fake_processes_persists_or_releases_gate(tmp_path, mon
 
     with sessions() as db:
         db.add(DbProject(id=1, name="Integration"))
+        db.flush()
+        previous_image = tmp_path / "old-line.png"
+        previous_image.write_bytes(b"previous image")
+        db.add(DbPage(id=10, project_id=1, page_number=0, img_path=str(previous_image)))
+        db.flush()
+        db.add(DbLine(id=100, page_id=10, img_path=str(previous_image), corrected_text="Keep my reviewed text"))
         db.commit()
 
     monkeypatch.setattr(ocr_jobs, "SessionLocal", sessions)
@@ -106,7 +112,11 @@ def test_run_ocr_job_with_fake_processes_persists_or_releases_gate(tmp_path, mon
         assert db_project is not None
         assert db_project.ocr_last_status == ("failed" if fail else "succeeded")
         persisted_pages = db.query(DbPage).filter(DbPage.project_id == 1).all()
-        assert len(persisted_pages) == (0 if fail else 1)
+        assert len(persisted_pages) == 1
+        assert db_project.has_ocr_output is True
+        if fail:
+            assert persisted_pages[0].lines[0].corrected_text == "Keep my reviewed text"
+            assert Path(persisted_pages[0].lines[0].img_path).read_bytes() == b"previous image"
         if not fail:
             assert len(persisted_pages[0].lines) == 1
             assert Path(persisted_pages[0].img_path).read_bytes() == b"test image contents"

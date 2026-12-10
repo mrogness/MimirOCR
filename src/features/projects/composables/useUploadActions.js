@@ -203,21 +203,21 @@ export function useUploadActions({
   }
 
   /**
-   * Validate project/file selection and runtime availability, upload the PDF, and submit its
-   * token with OCR overrides. Initialize timing, persistence, and polling on success; expose
+   * Reuse the saved PDF or upload a replacement, then submit current OCR overrides.
+   * Initialize timing, persistence, and polling on success; expose
    * failures and refresh shared runtime state.
    */
   async function uploadPdfAndStartOcr() {
+    if (isUploading.value) return
     if (!project.value) {
       uploadError.value = 'Project must be loaded before uploading.'
       return
     }
-    if (!selectedPdf.value) {
-      uploadError.value = 'Choose a PDF before uploading.'
+    if (!selectedPdf.value && !project.value.source_pdf_name && !project.value.source_pdf_path) {
+      uploadError.value = 'Choose a PDF before running OCR.'
       return
     }
 
-    await refreshBackendRuntime().catch(() => { })
     if (activeJob.value) {
       uploadError.value = 'Another OCR job is already running. Only one job may run at a time.'
       return
@@ -226,6 +226,9 @@ export function useUploadActions({
     uploadError.value = ''
     uploadMessage.value = ''
     isUploading.value = true
+    const projectId = project.value.id
+    const file = selectedPdf.value
+    const sourceName = file?.name || project.value.source_pdf_name || 'the saved PDF'
     ocrProgress.value = 0
     ocrPhase.value = 'queued'
     currentJobId.value = ''
@@ -243,38 +246,56 @@ export function useUploadActions({
       page_masks: normalizeOcrMasks(pageMasks.value),
     }
     try {
-      const form = new FormData()
-      form.append('file', selectedPdf.value)
-      const uploadResponse = await backendFetch(`/files/projects/${project.value.id}/upload-pdf`, {
-        method: 'POST',
-        body: form,
-      })
-      if (!uploadResponse.ok) {
-        throw new Error(await errorFromResponse(uploadResponse, 'Upload failed'))
+      await refreshBackendRuntime().catch(() => { })
+      if (activeJob.value) throw new Error('Another OCR job is already running. Only one job may run at a time.')
+      if (project.value?.id !== projectId) return
+      let uploadId
+      if (file) {
+        const form = new FormData()
+        form.append('file', file)
+        const response = await backendFetch(`/files/projects/${projectId}/upload-pdf`, {
+          method: 'POST', body: form,
+        }, { retries: 0 })
+        if (!response.ok) throw new Error(await errorFromResponse(response, 'Upload failed'))
+        const uploaded = await response.json()
+        uploadId = uploaded.upload_id
+        if (project.value?.id !== projectId) return
+        // The PDF is durable even if job admission fails. Retry against that copy.
+        project.value = { ...project.value, source_pdf_name: uploaded.filename || file.name,
+          has_ocr_output: false, ocr_last_status: null }
+        selectedPdf.value = null
       }
-
-      const uploadData = await uploadResponse.json()
-      const startResponse = await backendFetch(`/ocr/projects/${project.value.id}/jobs`, {
+      const startResponse = await backendFetch(`/ocr/projects/${projectId}/jobs`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          upload_id: uploadData.upload_id,
+          ...(uploadId ? { upload_id: uploadId } : {}),
           config,
         }),
-      })
+      }, { retries: 0 })
       if (!startResponse.ok) {
         throw new Error(await errorFromResponse(startResponse, 'Unable to start OCR job'))
       }
 
       const job = await startResponse.json()
+      if (project.value?.id !== projectId) return
       await refreshBackendRuntime().catch(() => { })
+      if (project.value?.id !== projectId) return
       await loadProject()
+      if (project.value?.id !== projectId) return
       currentJobId.value = job.job_id
       persistActiveJob(job.job_id, Date.now())
-      uploadMessage.value = `Uploaded ${uploadData.filename}. OCR job started.`
+      uploadMessage.value = `OCR job started using ${sourceName}.`
       await pollJob(job.job_id)
+      if (project.value?.id !== projectId) return
       startPolling(job.job_id)
     } catch (error) {
+      if (project.value?.id !== projectId) return
+      // A committed replacement may have the same filename but a new saved path.
+      if (file && !selectedPdf.value) {
+        await loadProject()
+        if (project.value?.id !== projectId) return
+      }
       processingEndMs.value = Date.now()
       stopElapsedTimer()
       uploadError.value = asUserMessage(error, 'Upload or OCR job start failed.')

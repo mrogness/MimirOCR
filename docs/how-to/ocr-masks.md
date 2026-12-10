@@ -8,11 +8,20 @@ outside the panel closes it. The preview stays mounted, preserving its selected
 page, zoom, and mask edits while sidebar panels are opened and closed.
 
 The **Progress** rail opens a second panel with OCR progress, elapsed time, page
-counts, errors, and **Open Output Review**. **Submit and Process** opens it
+counts, errors, and **Open Output Review**. **Run OCR** (or **Upload and Run OCR** for a selected file) opens it
 immediately. Reopening a project with a previous run also opens Progress, making
 completed output available for review without submitting again. Active jobs
 reconnect there automatically. Switch between Settings and Progress or collapse
 either panel; ordinary progress updates keep your chosen panel open.
+
+The project keeps an application-owned copy of its PDF. Reopening it restores
+the saved preview; **Run OCR** reuses that copy with the current masks, DPI, and
+threshold, without uploading again or resetting the DPI recommendation. Previous
+review output and corrections remain until a rerun succeeds. **Replace PDF** in
+Settings selects another source; **Upload and Run OCR** commits that replacement,
+clears the old dataset, and removes the previous stored copy. The user's original
+file is never deleted. A replacement must be a valid, unlocked PDF and cannot
+be uploaded while OCR or a backend restart owns the runtime.
 
 Page navigation stays in the preview's top-right bar, followed by zoom controls
 to its right. Binarization and **OCR area** controls are grouped in a scrollable
