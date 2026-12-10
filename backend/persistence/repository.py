@@ -199,6 +199,7 @@ def replace_project_pages_and_lines(
                     char_confidence=json.dumps(line.char_confidence) if line.char_confidence else None,
                     char_positions=json.dumps(line.char_positions) if line.char_positions else None,
                     line_order=idx,
+                    text_region=line.baseline_info.get("text_region") if line.baseline_info else None,
                 )
             )
 
@@ -320,6 +321,7 @@ def restore_deleted_line(db: Session, line_snapshot: Any, line_orders: list[Any]
         char_confidence=_serialize_json_field(line_snapshot.char_confidence),
         char_positions=_serialize_json_field(line_snapshot.char_positions),
         line_order=order_by_id[line_snapshot.id],
+        text_region=getattr(line_snapshot, "text_region", None),
     )
 
     db.add(restored)

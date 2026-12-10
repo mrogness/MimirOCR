@@ -1,5 +1,6 @@
 """Typed run configuration serialized to both isolated worker runtimes."""
 from pydantic import BaseModel, Field
+from backend.domain.ocr_masks import OcrMasks
 
 DEFAULT_OCR_MODEL_PATH = "backend/ml/calamari/r10.ckpt"
 
@@ -7,6 +8,7 @@ class IngestionConfig(BaseModel):
     """Rasterization resolution in DPI and line-crop binarization threshold."""
     dpi: int = 300
     binarization_threshold: int = 170
+    page_masks: OcrMasks = Field(default_factory=OcrMasks)
 
 class SegmentationConfig(BaseModel):
     """Segmentation options, including the optional geometric reading-order override."""

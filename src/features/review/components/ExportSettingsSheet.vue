@@ -3,6 +3,7 @@
  * @file Collect PDF layout and normalization choices and emit export requests.
  */
 import { onBeforeUnmount, watch } from 'vue'
+import PageLayoutSelect from '../../../shared/components/PageLayoutSelect.vue'
 
 const props = defineProps({
   /** Whether the export settings sheet is visible. */
@@ -11,6 +12,10 @@ const props = defineProps({
   settings: { type: Object, required: true },
   /** Whether a PDF or training-data download is currently being prepared. */
   isExporting: { type: Boolean, required: true },
+  /** Busy label including the constructed-page count when available. */
+  exportButtonLabel: { type: String, default: 'Exporting...' },
+  /** Current PDF preparation, construction, or finalization phase. */
+  exportStatusMessage: { type: String, default: '' },
 })
 
 const emit = defineEmits([
@@ -104,6 +109,7 @@ onBeforeUnmount(() => {
           <!-- Only the settings body scrolls when the dialog is taller than the window. -->
           <div class="min-h-0 flex-1 overflow-y-auto px-6 py-5">
             <div class="space-y-7">
+              <PageLayoutSelect v-model="settings.spread_mode" :disabled="isExporting" />
               <fieldset>
                 <legend
                   class="mb-3 text-xs font-semibold uppercase tracking-wide text-brand-600"
@@ -159,7 +165,27 @@ onBeforeUnmount(() => {
                       </div>
                     </div>
                   </label>
+                  <label class="cursor-pointer rounded-lg border p-4 transition-colors sm:col-span-2"
+                    :class="settings.layout_mode === 'original-overlay'
+                      ? 'border-brand-600 bg-brand-50 ring-1 ring-brand-600'
+                      : 'border-brand-200 bg-white hover:border-brand-300 hover:bg-brand-50'">
+                    <div class="flex items-start gap-3">
+                      <input v-model="settings.layout_mode" type="radio" value="original-overlay" :disabled="isExporting" class="mt-1" />
+                      <div>
+                        <div class="font-medium text-brand-900">Original PDF + transcription</div>
+                        <p class="mt-1 text-xs leading-5 text-brand-600">
+                          Place corrected text over its original lines with white backing. Keep columns,
+                          illustrations, and source page sizes. Text remains selectable.
+                        </p>
+                      </div>
+                    </div>
+                  </label>
                 </div>
+                <p v-if="settings.layout_mode === 'original-overlay'" class="mt-3 rounded-md bg-brand-50 p-3 text-xs leading-5 text-brand-700">
+                  Each line fits its saved OCR position; long corrections may appear small. The original scan
+                  remains visible outside the transcribed line boxes. Two-page spread splits each scan at its midpoint; use One page
+                  per scan for newspaper pages or headings that cross the center.
+                </p>
               </fieldset>
 
               <fieldset>
@@ -185,7 +211,8 @@ onBeforeUnmount(() => {
                   <label class="text-sm text-brand-700">
                     <span class="mb-1.5 block font-medium">
                       {{
-                        settings.layout_mode === 'source-lines' && settings.fit_text_to_page
+                        settings.layout_mode === 'original-overlay' ? 'Maximum text size'
+                          : settings.layout_mode === 'source-lines' && settings.fit_text_to_page
                           ? 'Preferred text size'
                           : 'Text size'
                       }}
@@ -206,7 +233,7 @@ onBeforeUnmount(() => {
                     </p>
                   </label>
 
-                  <label class="text-sm text-brand-700">
+                  <label v-if="settings.layout_mode !== 'original-overlay'" class="text-sm text-brand-700">
                     <span class="mb-1.5 block font-medium">Line spacing</span>
                     <input
                       v-model.number="settings.line_spacing"
@@ -218,7 +245,7 @@ onBeforeUnmount(() => {
                     />
                   </label>
 
-                  <label class="text-sm text-brand-700">
+                  <label v-if="settings.layout_mode !== 'original-overlay'" class="text-sm text-brand-700">
                     <span class="mb-1.5 block font-medium">Paper size</span>
                     <select
                       v-model="settings.page_size"
@@ -229,7 +256,7 @@ onBeforeUnmount(() => {
                     </select>
                   </label>
 
-                  <label class="text-sm text-brand-700">
+                  <label v-if="settings.layout_mode !== 'original-overlay'" class="text-sm text-brand-700">
                     <span class="mb-1.5 block font-medium">Margins (inches)</span>
                     <input
                       v-model.number="settings.margin_in"
@@ -243,7 +270,7 @@ onBeforeUnmount(() => {
                 </div>
               </fieldset>
 
-              <fieldset>
+              <fieldset v-if="settings.layout_mode !== 'original-overlay'">
                 <legend
                   class="mb-3 text-xs font-semibold uppercase tracking-wide text-brand-600"
                 >
@@ -346,6 +373,7 @@ onBeforeUnmount(() => {
           <footer
             class="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-brand-200 bg-brand-50 px-6 py-4"
           >
+            <p v-if="isExporting && exportStatusMessage" role="status" class="w-full text-xs text-brand-600">{{ exportStatusMessage }}</p>
             <button
               type="button"
               :disabled="isExporting"
@@ -371,7 +399,7 @@ onBeforeUnmount(() => {
                 class="rounded-md bg-brand-700 px-5 py-2 text-sm font-semibold text-white hover:bg-brand-800 disabled:cursor-not-allowed disabled:opacity-60"
                 @click="emit('export-pdf')"
               >
-                {{ isExporting ? 'Exporting...' : 'Export PDF' }}
+                {{ isExporting ? exportButtonLabel : 'Export PDF' }}
               </button>
             </div>
           </footer>

@@ -9,6 +9,7 @@ import json
 import re
 from dataclasses import dataclass
 from enum import Enum, auto
+from itertools import groupby
 from statistics import median
 from typing import Iterable, Sequence
 
@@ -191,12 +192,24 @@ def build_source_regions(
                     x_max=x_max,
                     y_max=y_max,
                     source_page_number=int(getattr(db_page, "page_number", 0)),
-                    source_region_index=0,
+                    source_region_index=getattr(db_line, "text_region", None) or 0,
                     source_order=(db_line.line_order if isinstance(db_line.line_order, int) else 10**9) + fallback_order,
                 )
             )
 
         if not source_lines:
+            continue
+
+        if any(line.source_region_index for line in source_lines):
+            # Saved explicit-region sequencing takes precedence over geometric
+            # column sorting, and region boundaries remain paragraph boundaries.
+            for region_id, group in groupby(source_lines, key=lambda line: line.source_region_index):
+                manual_lines = list(group)
+                regions.append(SourceRegion(
+                    source_page_number=int(getattr(db_page, "page_number", 0)),
+                    source_region_index=region_id, lines=manual_lines,
+                    stats=compute_region_stats(manual_lines),
+                ))
             continue
 
         if spread_mode == "single":

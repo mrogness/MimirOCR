@@ -32,6 +32,7 @@ def export(project: Project, config: ProjectConfig) -> Project:
             "source_path": project.source_path,
             "exported_at": datetime.utcnow().isoformat() + "Z",
             "page_count": len(ordered_pages),
+            "page_masks": config.ingestion.page_masks.model_dump(mode="json"),
         },
         "pages": [_page_payload(page) for page in ordered_pages],
     }
@@ -75,6 +76,7 @@ def _page_payload(page: Page) -> dict:
         "width": page.width,
         "height": page.height,
         "confidence": page.confidence,
+        "segmentation": page.metadata.get("segmentation", {}),
         "text": _page_text(page),
         "lines": [_line_payload(line) for line in _ordered_lines(page)],
     }
@@ -86,6 +88,7 @@ def _line_payload(line) -> dict:
     """
     return {
         "id": line.id,
+        "text_region": line.baseline_info.get("text_region") if line.baseline_info else None,
         "bbox": [line.bbox['x_min'], line.bbox['y_min'], line.bbox['x_max'], line.bbox['y_max']],
         "image_path": line.image_path,
         "ocr_text": line.ocr_text,

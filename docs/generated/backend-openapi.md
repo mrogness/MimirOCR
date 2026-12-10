@@ -11,6 +11,7 @@ job failure semantics, and runtime errors that FastAPI does not infer from excep
 | GET | [`/`](#get) | Root |  |
 | GET | [`/export/projects/{project_id}/pdf`](#get-export-projects-project-id-pdf) | Export Project Pdf Get | export |
 | POST | [`/export/projects/{project_id}/pdf`](#post-export-projects-project-id-pdf) | Export Project Pdf Post | export |
+| GET | [`/export/projects/{project_id}/pdf/progress/{progress_id}`](#get-export-projects-project-id-pdf-progress-progress-id) | Get Pdf Export Progress | export |
 | GET | [`/export/projects/{project_id}/training-data`](#get-export-projects-project-id-training-data) | Export Project Training Data | export |
 | POST | [`/files/analyze-pdf-dpi`](#post-files-analyze-pdf-dpi) | Analyze Uploaded Pdf Dpi | files |
 | POST | [`/files/projects/{project_id}/upload-pdf`](#post-files-projects-project-id-upload-pdf) | Upload Pdf For Project | files |
@@ -53,7 +54,8 @@ Download a project PDF using export options supplied as query parameters.
 | Name | Location | Required | Schema | Details |
 |---|---|---|---|---|
 | `project_id` | path | True | `integer` |  |
-| `layout_mode` | query | False | `string` | default: `"source-lines"`; enum: `["source-lines", "reading"]` |
+| `progress_id` | query | False | `string` (uuid) or `null` |  |
+| `layout_mode` | query | False | `string` | default: `"source-lines"`; enum: `["source-lines", "reading", "original-overlay"]` |
 | `font_family` | query | False | `string` | default: `"Times-Roman"`; enum: `["Times-Roman", "Helvetica", "Courier"]` |
 | `font_size` | query | False | `number` | default: `12.0` |
 | `line_spacing` | query | False | `number` | default: `1.35` |
@@ -83,6 +85,7 @@ body.
 | Name | Location | Required | Schema | Details |
 |---|---|---|---|---|
 | `project_id` | path | True | `integer` |  |
+| `progress_id` | query | False | `string` (uuid) or `null` |  |
 
 ### Request body
 
@@ -95,6 +98,24 @@ Content type: `application/json`. Schema: [ExportPdfRequest](#schema-exportpdfre
 | Status | Description | Content type | Schema |
 |---|---|---|---|
 | 200 | Successful Response | application/json | Not declared |
+| 422 | Validation Error | application/json | [HTTPValidationError](#schema-httpvalidationerror) |
+
+## GET `/export/projects/{project_id}/pdf/progress/{progress_id}` { #get-export-projects-project-id-pdf-progress-progress-id }
+
+Read an ephemeral counter while the separate PDF download request is still running.
+
+### Parameters
+
+| Name | Location | Required | Schema | Details |
+|---|---|---|---|---|
+| `project_id` | path | True | `integer` |  |
+| `progress_id` | path | True | `string` (uuid) |  |
+
+### Declared responses
+
+| Status | Description | Content type | Schema |
+|---|---|---|---|
+| 200 | Successful Response | application/json | [ExportProgressRead](#schema-exportprogressread) |
 | 422 | Validation Error | application/json | [HTTPValidationError](#schema-httpvalidationerror) |
 
 ## GET `/export/projects/{project_id}/training-data` { #get-export-projects-project-id-training-data }
@@ -296,7 +317,7 @@ List retained job snapshots newest first after verifying that the project exists
 
 ## POST `/ocr/projects/{project_id}/jobs` { #post-ocr-projects-project-id-jobs }
 
-Admit and start an OCR job for an existing project and upload token.
+Start OCR from a fresh upload token or the project's saved PDF when the token is omitted.
 
 The job service reserves the runtime and starts background execution. Translate
 admission and validation errors to HTTP responses and return the initial polling
@@ -594,6 +615,7 @@ metadata.
 | `id` | True | `integer` |  |
 | `page_id` | True | `integer` |  |
 | `line_order` | False | `integer` or `null` |  |
+| `text_region` | False | `integer` or `null` |  |
 | `img_path` | False | `string` or `null` |  |
 | `bounding_box` | False | `object` or `null` |  |
 | `polygon_points` | False | array of array of `number` or `null` |  |
@@ -627,6 +649,18 @@ metadata.
         }
       ],
       "title": "Line Order"
+    },
+    "text_region": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 1.0
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Text Region"
     },
     "img_path": {
       "anyOf": [
@@ -747,7 +781,7 @@ multiplier. Export code owns the rendering rules for each layout mode.
 
 | Field | Required | Schema | Details |
 |---|---|---|---|
-| `layout_mode` | False | `string` | default: `"source-lines"`; enum: `["source-lines", "reading"]` |
+| `layout_mode` | False | `string` | default: `"source-lines"`; enum: `["source-lines", "reading", "original-overlay"]` |
 | `font_family` | False | `string` | default: `"Times-Roman"`; enum: `["Times-Roman", "Helvetica", "Courier"]` |
 | `font_size` | False | `number` | default: `12.0` |
 | `line_spacing` | False | `number` | default: `1.35` |
@@ -770,7 +804,8 @@ multiplier. Export code owns the rendering rules for each layout mode.
       "type": "string",
       "enum": [
         "source-lines",
-        "reading"
+        "reading",
+        "original-overlay"
       ],
       "title": "Layout Mode",
       "default": "source-lines"
@@ -847,6 +882,74 @@ multiplier. Export code owns the rendering rules for each layout mode.
   "type": "object",
   "title": "ExportPdfRequest",
   "description": "PDF layout and normalization choices sent by the export settings sheet.\n\nFont sizes are points, margins are inches, and line_spacing is a font-size\nmultiplier. Export code owns the rendering rules for each layout mode."
+}
+```
+
+</details>
+
+### ExportProgressRead { #schema-exportprogressread }
+
+Constructed output-page count for one tracked PDF download request.
+
+| Field | Required | Schema | Details |
+|---|---|---|---|
+| `status` | True | `string` | enum: `["running", "succeeded", "failed"]` |
+| `phase` | True | `string` | enum: `["preparing", "rendering", "finalizing", "completed", "failed"]` |
+| `completed_pages` | True | `integer` | minimum: `0.0` |
+| `total_pages` | True | `integer` | minimum: `0.0` |
+| `error` | False | `string` | default: `""` |
+
+<details markdown="1">
+<summary>JSON schema definition</summary>
+
+```json
+{
+  "properties": {
+    "status": {
+      "type": "string",
+      "enum": [
+        "running",
+        "succeeded",
+        "failed"
+      ],
+      "title": "Status"
+    },
+    "phase": {
+      "type": "string",
+      "enum": [
+        "preparing",
+        "rendering",
+        "finalizing",
+        "completed",
+        "failed"
+      ],
+      "title": "Phase"
+    },
+    "completed_pages": {
+      "type": "integer",
+      "minimum": 0.0,
+      "title": "Completed Pages"
+    },
+    "total_pages": {
+      "type": "integer",
+      "minimum": 0.0,
+      "title": "Total Pages"
+    },
+    "error": {
+      "type": "string",
+      "title": "Error",
+      "default": ""
+    }
+  },
+  "type": "object",
+  "required": [
+    "status",
+    "phase",
+    "completed_pages",
+    "total_pages"
+  ],
+  "title": "ExportProgressRead",
+  "description": "Constructed output-page count for one tracked PDF download request."
 }
 ```
 
@@ -1065,6 +1168,63 @@ Envelope containing the committed line returned after a review edit.
 
 </details>
 
+### MaskRectangle { #schema-maskrectangle }
+
+Normalized, half-open rectangle with its origin at the page's top-left.
+
+| Field | Required | Schema | Details |
+|---|---|---|---|
+| `x0` | True | `number` | minimum: `0.0`; maximum: `1.0` |
+| `y0` | True | `number` | minimum: `0.0`; maximum: `1.0` |
+| `x1` | True | `number` | minimum: `0.0`; maximum: `1.0` |
+| `y1` | True | `number` | minimum: `0.0`; maximum: `1.0` |
+
+<details markdown="1">
+<summary>JSON schema definition</summary>
+
+```json
+{
+  "properties": {
+    "x0": {
+      "type": "number",
+      "maximum": 1.0,
+      "minimum": 0.0,
+      "title": "X0"
+    },
+    "y0": {
+      "type": "number",
+      "maximum": 1.0,
+      "minimum": 0.0,
+      "title": "Y0"
+    },
+    "x1": {
+      "type": "number",
+      "maximum": 1.0,
+      "minimum": 0.0,
+      "title": "X1"
+    },
+    "y1": {
+      "type": "number",
+      "maximum": 1.0,
+      "minimum": 0.0,
+      "title": "Y1"
+    }
+  },
+  "additionalProperties": false,
+  "type": "object",
+  "required": [
+    "x0",
+    "y0",
+    "x1",
+    "y1"
+  ],
+  "title": "MaskRectangle",
+  "description": "Normalized, half-open rectangle with its origin at the page's top-left."
+}
+```
+
+</details>
+
 ### OCRConfigOverride { #schema-ocrconfigoverride }
 
 Optional per-run values overriding the backend's project defaults.
@@ -1077,6 +1237,7 @@ Optional per-run values overriding the backend's project defaults.
 | `ocr_model_path` | False | `string` or `null` |  |
 | `strict_top_to_bottom` | False | `boolean` or `null` |  |
 | `disambiguate_ij` | False | `boolean` or `null` |  |
+| `page_masks` | False | [OcrMasks](#schema-ocrmasks) or `null` |  |
 
 <details markdown="1">
 <summary>JSON schema definition</summary>
@@ -1152,6 +1313,16 @@ Optional per-run values overriding the backend's project defaults.
         }
       ],
       "title": "Disambiguate Ij"
+    },
+    "page_masks": {
+      "anyOf": [
+        {
+          "$ref": "#/components/schemas/OcrMasks"
+        },
+        {
+          "type": "null"
+        }
+      ]
     }
   },
   "type": "object",
@@ -1170,7 +1341,7 @@ Polling snapshot with lifecycle status, phase, progress, and page counts.
 |---|---|---|---|
 | `job_id` | True | `string` |  |
 | `project_id` | True | `integer` |  |
-| `upload_id` | True | `string` |  |
+| `upload_id` | True | `string` or `null` |  |
 | `status` | True | `string` |  |
 | `phase` | True | `string` |  |
 | `progress` | True | `integer` |  |
@@ -1201,7 +1372,14 @@ Polling snapshot with lifecycle status, phase, progress, and page counts.
       "title": "Project Id"
     },
     "upload_id": {
-      "type": "string",
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
       "title": "Upload Id"
     },
     "status": {
@@ -1347,11 +1525,11 @@ Polling snapshot with lifecycle status, phase, progress, and page counts.
 
 ### OcrJobStartRequest { #schema-ocrjobstartrequest }
 
-Stored upload token and optional configuration overrides for a new OCR run.
+Optional fresh upload token; omit it to rerun the project's saved PDF with new settings.
 
 | Field | Required | Schema | Details |
 |---|---|---|---|
-| `upload_id` | True | `string` |  |
+| `upload_id` | False | `string` or `null` |  |
 | `config` | False | [OCRConfigOverride](#schema-ocrconfigoverride) |  |
 
 <details markdown="1">
@@ -1361,7 +1539,15 @@ Stored upload token and optional configuration overrides for a new OCR run.
 {
   "properties": {
     "upload_id": {
-      "type": "string",
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "null"
+        }
+      ],
       "title": "Upload Id"
     },
     "config": {
@@ -1369,11 +1555,8 @@ Stored upload token and optional configuration overrides for a new OCR run.
     }
   },
   "type": "object",
-  "required": [
-    "upload_id"
-  ],
   "title": "OcrJobStartRequest",
-  "description": "Stored upload token and optional configuration overrides for a new OCR run."
+  "description": "Optional fresh upload token; omit it to rerun the project's saved PDF with new settings."
 }
 ```
 
@@ -1407,6 +1590,87 @@ Collection envelope for the retained OCR jobs belonging to a project.
   ],
   "title": "OcrJobsListResponse",
   "description": "Collection envelope for the retained OCR jobs belonging to a project."
+}
+```
+
+</details>
+
+### OcrMasks { #schema-ocrmasks }
+
+Shared mask with complete replacements keyed by one-based source page number.
+
+An empty page override deliberately processes its entire page. Overrides never
+inherit future edits to the shared mask until explicitly removed.
+
+| Field | Required | Schema | Details |
+|---|---|---|---|
+| `default_mask` | False | [PageMask](#schema-pagemask) |  |
+| `pages` | False | `object` |  |
+
+<details markdown="1">
+<summary>JSON schema definition</summary>
+
+```json
+{
+  "properties": {
+    "default_mask": {
+      "$ref": "#/components/schemas/PageMask"
+    },
+    "pages": {
+      "additionalProperties": {
+        "$ref": "#/components/schemas/PageMask"
+      },
+      "type": "object",
+      "title": "Pages"
+    }
+  },
+  "additionalProperties": false,
+  "type": "object",
+  "title": "OcrMasks",
+  "description": "Shared mask with complete replacements keyed by one-based source page number.\n\nAn empty page override deliberately processes its entire page. Overrides never\ninherit future edits to the shared mask until explicitly removed."
+}
+```
+
+</details>
+
+### PageMask { #schema-pagemask }
+
+Ordered explicit text regions, or the whole page; subtract exclusions last.
+
+Inclusion array order is reading order. Empty inclusion means the whole page.
+
+| Field | Required | Schema | Details |
+|---|---|---|---|
+| `include` | False | array of [MaskRectangle](#schema-maskrectangle) | maxItems: `200` |
+| `exclude` | False | array of [MaskRectangle](#schema-maskrectangle) | maxItems: `200` |
+
+<details markdown="1">
+<summary>JSON schema definition</summary>
+
+```json
+{
+  "properties": {
+    "include": {
+      "items": {
+        "$ref": "#/components/schemas/MaskRectangle"
+      },
+      "type": "array",
+      "maxItems": 200,
+      "title": "Include"
+    },
+    "exclude": {
+      "items": {
+        "$ref": "#/components/schemas/MaskRectangle"
+      },
+      "type": "array",
+      "maxItems": 200,
+      "title": "Exclude"
+    }
+  },
+  "additionalProperties": false,
+  "type": "object",
+  "title": "PageMask",
+  "description": "Ordered explicit text regions, or the whole page; subtract exclusions last.\n\nInclusion array order is reading order. Empty inclusion means the whole page."
 }
 ```
 
@@ -1577,6 +1841,7 @@ Persisted review line with text, geometry, and recognition metadata.
 | `id` | True | `integer` |  |
 | `page_id` | False | `integer` or `null` |  |
 | `line_order` | False | `integer` or `null` |  |
+| `text_region` | False | `integer` or `null` |  |
 | `img_path` | False | `string` or `null` |  |
 | `bounding_box` | False | `object` or `null` |  |
 | `polygon_points` | False | array of array of `number` or `null` |  |
@@ -1617,6 +1882,18 @@ Persisted review line with text, geometry, and recognition metadata.
         }
       ],
       "title": "Line Order"
+    },
+    "text_region": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 1.0
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Text Region"
     },
     "img_path": {
       "anyOf": [
@@ -1878,6 +2155,7 @@ Persistent project metadata, source-file information, and most recent OCR-run su
 | `ocr_run_count` | False | `integer` | default: `0` |
 | `ocr_last_status` | False | `string` or `null` |  |
 | `ocr_last_elapsed_seconds` | False | `number` or `null` |  |
+| `has_ocr_output` | False | `boolean` | default: `false` |
 
 <details markdown="1">
 <summary>JSON schema definition</summary>
@@ -1965,6 +2243,11 @@ Persistent project metadata, source-file information, and most recent OCR-run su
         }
       ],
       "title": "Ocr Last Elapsed Seconds"
+    },
+    "has_ocr_output": {
+      "type": "boolean",
+      "title": "Has Ocr Output",
+      "default": false
     }
   },
   "type": "object",

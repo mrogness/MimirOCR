@@ -25,7 +25,7 @@ const settingsGroups = [
   {
     id: 'ocr-settings',
     title: 'OCR settings',
-    description: 'Options that affect how the selected PDF is prepared and interpreted.',
+    description: 'DPI and page layout are in Settings; binarization and OCR areas are beside the preview.',
     defaultOpen: true,
     items: [
       {
@@ -38,23 +38,37 @@ const settingsGroups = [
       {
         id: 'binarization-threshold',
         title: 'Binarization Threshold',
-        what: 'Controls which grayscale pixels become black or white in the line images sent to OCR. Must be between 0 and 256.',
-        when: 'Use the preview to retain character strokes while excluding paper texture, stains, and other noise.',
+        what: 'Controls which grayscale pixels become black or white in the line images sent to OCR. Values range from 1 to 256.',
+        when: 'Adjust the number or slider beside the preview to retain character strokes while excluding paper texture, stains, and other noise.',
         note: 'Binarization is applied to extracted line images during OCR rather than permanently changing the source PDF.',
       },
       {
         id: 'page-layout',
-        title: 'Page Layout',
+        title: 'Source page layout',
         what: 'Identifies whether each PDF page contains one physical page or a left/right spread.',
-        when: 'Select Split Left/Right Spread for scans containing two facing pages; otherwise choose Single Page Per Scan.',
-        note: 'This can be corrected after processing because it primarily affects page organization and export layout.',
+        when: 'Select Two-page spread per scan for two facing book pages; choose One page per scan for a single page, including multi-column newspapers.',
+        note: 'The same saved choice appears in Settings and Export Project; changing either updates the other. It can be changed after OCR. A page with several columns is not necessarily a two-page spread.',
+      },
+      {
+        id: 'ocr-area-selection',
+        title: 'Text regions and excluded areas',
+        what: 'Limits OCR to the drawn text regions and subtracts excluded areas. With no text regions, the whole page is eligible.',
+        when: 'Use Add text region for columns or articles, and Exclude area for headers, page numbers, or illustrations.',
+        note: 'All pages edits the shared mask. This page only creates an override. These selections affect the next run and do not redact the original PDF.',
+      },
+      {
+        id: 'record-reading-order',
+        title: 'Record reading order',
+        what: 'Sets the sequence of explicit text regions by clicking them on the preview.',
+        when: 'Draw at least two regions, select Record reading order, click every region in sequence, then select Finish reading order.',
+        note: 'Numbers on the page show the saved order. Undo last click corrects a recording; Cancel recording or Escape leaves the previous order intact. Changing pages cancels an unfinished recording.',
       },
       {
         id: 'strict-line-sorting',
         title: 'Strict top-to-bottom line sorting',
         what: 'Orders lines by vertical position within each detected text region instead of relying on segmentation ordering.',
         when: 'Try it when the default ordering is visibly inconsistent on a regularly structured page.',
-        note: 'For a two-page spread, regions are still processed from the left page to the right page. This setting is most useful when normal ordering has been attempted with limited results.',
+        note: 'This adjusts line ordering within segmentation. It does not replace the recorded sequence between explicit text regions.',
       },
       {
         id: 'i-j-disambiguation',
@@ -94,9 +108,16 @@ const settingsGroups = [
       {
         id: 'preserve-line-layout',
         title: 'Preserve line layout',
-        what: 'Keeps OCR lines and approximate indentation associated with their source pages.',
+        what: 'Creates a text-only PDF with OCR lines and approximate indentation associated with their source pages.',
         when: 'Choose it for side-by-side verification or when correspondence with the scan matters most.',
         note: 'Automatic text fitting is recommended when every source page must remain on one corresponding output page.',
+      },
+      {
+        id: 'original-pdf-transcription',
+        title: 'Original PDF + transcription',
+        what: 'Places selectable corrected text over its saved source line positions, with white backing for readability.',
+        when: 'Choose it for columns, headings, and articles whose original placement should remain visible beside illustrations and other source content.',
+        note: 'Requires the original PDF and saved line geometry. Maximum text size caps automatic fitting into each line box. Long corrections may appear small. The source file is never modified.',
       },
       {
         id: 'automatic-text-fitting',
@@ -122,9 +143,9 @@ const settingsGroups = [
       {
         id: 'document-formatting',
         title: 'Document formatting',
-        what: 'Sets the export font, preferred text size, line spacing, paper size, and margins.',
+        what: 'Sets the export font and text size; text-only layouts also offer line spacing, paper size, and margins.',
         when: 'Adjust these for the intended reading environment after choosing an export layout.',
-        note: 'In preserve-layout mode, automatic fitting may reduce the chosen text size on crowded pages.',
+        note: 'Preserve line layout may reduce the preferred size to fit a page. Original PDF + transcription fits each line separately, retains the source dimensions, and hides inapplicable paper, margin, and line-spacing controls.',
       },
       {
         id: 'text-modernization',
@@ -132,6 +153,13 @@ const settingsGroups = [
         what: 'Can convert long s, low double quotes, and double oblique hyphens to modern equivalents.',
         when: 'Enable only the transformations appropriate for the exported copy you want to create.',
         note: 'Modernization is applied during export and does not replace the corrected transcription stored in the project.',
+      },
+      {
+        id: 'pdf-download-filenames',
+        title: 'PDF download names',
+        what: 'Uses the saved project name, replaces spaces with hyphens, and adds -export.pdf.',
+        when: 'Rename the project in Settings before exporting if you want a different filename.',
+        note: 'Hvilken Retning becomes Hvilken-Retning-export.pdf. This applies to all PDF layouts and preserves Unicode characters in project names.',
       },
     ],
   },

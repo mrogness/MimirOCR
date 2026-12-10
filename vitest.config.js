@@ -26,6 +26,7 @@ export default defineConfig({
         "src/features/help/components/FrakturReferenceSection.vue",
         "src/features/help/components/GettingStartedSection.vue",
         "src/features/help/components/ReviewTipsSection.vue",
+        "src/features/help/components/RegionGuideSection.vue",
         "src/features/help/components/SettingsReferenceSection.vue",
       ],
       // Modest goals for this suite

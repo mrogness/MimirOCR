@@ -1,4 +1,4 @@
-"""Render corrected OCR text as source-line or reflowed reading PDFs.
+"""Render corrected OCR text as source-line, reading, or original-page overlay PDFs.
 
 Page geometry arrives in image pixels; layout code converts it to PDF points.
 ExportPdfRequest controls font, page size, normalization, and fitting behavior.
@@ -6,11 +6,13 @@ ExportPdfRequest controls font, page size, normalization, and fitting behavior.
 from __future__ import annotations
 
 import json
+import logging
 import re
 from dataclasses import dataclass
 from io import BytesIO
+from itertools import groupby
 from statistics import median
-from typing import Iterable, List, Optional, Tuple
+from typing import Callable, Iterable, List, Optional, Tuple
 from xml.sax.saxutils import escape
 
 
@@ -21,6 +23,8 @@ from backend.exporting.common import ExportArtifact, ExportError
 if TYPE_CHECKING:
     from backend.api.schemas import ExportPdfRequest
 from backend.exporting.reflow import build_source_regions, infer_reflow_paragraphs
+
+logger = logging.getLogger(__name__)
 
 # Fallback constants keep route imports safe in environments where reportlab
 # is intentionally not installed (e.g., model-free/docs CI jobs).
@@ -48,13 +52,14 @@ PAGE_SIZES = {
 
 
 def _pdf_export_filename(project_name: str) -> str:
-    """Build an ASCII-safe PDF attachment name from the project name, falling back to
-    project_export.pdf.
+    """Use the project name with hyphenated whitespace and a PDF export suffix.
+
+    Retain Unicode and ordinary punctuation, replacing filesystem/header-unsafe
+    characters. Empty names fall back to project-export.pdf.
     """
-    base = re.sub(r"\s+", "_", (project_name or "").strip())
-    base = re.sub(r"[^a-zA-Z0-9_-]+", "", base)
-    base = base.strip("_")
-    return f"{base or 'project'}_export.pdf"
+    base = re.sub(r"\s+", "-", (project_name or "").strip())
+    base = re.sub(r'[<>:"/\\|?*\x00-\x1f\x7f]', "-", base)
+    return f"{base or 'project'}-export.pdf"
 
 
 @dataclass
@@ -65,6 +70,7 @@ class LineLayout:
     y_min: float
     x_max: float
     y_max: float
+    text_region: int | None = None
 
 
 @dataclass
@@ -221,7 +227,8 @@ def _to_layout_lines(
             continue
 
         x_min, y_min, x_max, y_max = bbox
-        prepared.append(LineLayout(text=text, x_min=x_min, y_min=y_min, x_max=x_max, y_max=y_max))
+        prepared.append(LineLayout(text=text, x_min=x_min, y_min=y_min, x_max=x_max, y_max=y_max,
+                                   text_region=getattr(line, "text_region", None)))
 
     return prepared
 
@@ -314,6 +321,31 @@ def _build_virtual_pages(db_page, request: ExportPdfRequest, content_width_pt: f
         return [[]]
 
     width_px = float(db_page.width or 1)
+
+    if any(line.text_region is not None for line in lines):
+        # Explicit regions take precedence over positional sorting. A side change
+        # in a book spread starts a new virtual page, without changing region order.
+        pages: List[List[RenderLine]] = []
+        current: List[RenderLine] = []
+        previous_side = None
+        for _, group in groupby(lines, key=lambda line: line.text_region):
+            region_lines = list(group)
+            left = min(line.x_min for line in region_lines)
+            right = max(line.x_max for line in region_lines)
+            side = 0 if (left + right) / 2 < width_px / 2 else 1
+            if request.spread_mode == "split-spread" and current and side != previous_side:
+                pages.append(current)
+                current = []
+            if current:
+                current.append(RenderLine(text="", indent_pt=0, is_blank=True))
+            current.extend(_render_lines_for_region(
+                region_lines, region_start_x=left, region_width_px=max(1, right - left),
+                content_width_pt=content_width_pt, font_size=request.font_size,
+            ))
+            previous_side = side
+        if current:
+            pages.append(current)
+        return pages or [[]]
 
     if request.spread_mode == "single":
         single = sorted(lines, key=lambda l: (l.y_min, l.x_min))
@@ -492,13 +524,16 @@ def ensure_pdf_dependency() -> None:
         )
 
 
-def build_pdf(project_name: str, db_pages: list, request: ExportPdfRequest) -> ExportArtifact:
-    """Render persisted review text with source-line or reading/reflow layout.
+def build_pdf(project_name: str, db_pages: list, request: ExportPdfRequest, *, source_pdf_path: str | None = None,
+              on_progress: Callable[[str, int, int], None] | None = None) -> ExportArtifact:
+    """Render persisted review text with text-only layout or a positioned source overlay.
 
     Args:
         project_name: Display name used to derive the download filename.
         db_pages: Persisted pages with their line records and image dimensions.
         request: Font, paper, margins, text normalization, and fitting settings.
+        source_pdf_path: Original document required for the positioned overlay export.
+        on_progress: Optional overlay checkpoint callback receiving phase, completed pages, and total pages.
 
     Returns:
         ExportArtifact: An in-memory PDF stream with filename and media type.
@@ -510,6 +545,22 @@ def build_pdf(project_name: str, db_pages: list, request: ExportPdfRequest) -> E
     ensure_pdf_dependency()
     if not db_pages:
         raise ExportError(status_code=400, detail="No OCR pages available for export")
+
+    if request.layout_mode == "original-overlay":
+        from backend.exporting.overlay_pdf import render_overlay_pdf
+
+        try:
+            buffer = render_overlay_pdf(db_pages, request, source_pdf_path, on_progress=on_progress)
+        except ExportError:
+            raise
+        except Exception as exc:
+            # Keep failures inside the HTTP exception boundary so CORS headers
+            # reach the desktop UI instead of masking PDF errors as lost connectivity.
+            logger.exception("Original-page PDF export failed for project %s", project_name)
+            raise ExportError(status_code=500, detail=(
+                f"Original PDF export failed ({type(exc).__name__}): {exc}"
+            )) from exc
+        return ExportArtifact(buffer, _pdf_export_filename(project_name), "application/pdf")
 
     page_size = PAGE_SIZES[request.page_size]
     page_width_pt, page_height_pt = page_size

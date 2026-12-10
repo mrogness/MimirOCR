@@ -11,6 +11,7 @@ import FrakturReferenceSection from './components/FrakturReferenceSection.vue'
 import GettingStartedSection from './components/GettingStartedSection.vue'
 import InfoNavigation from './components/InfoNavigation.vue'
 import ReviewTipsSection from './components/ReviewTipsSection.vue'
+import RegionGuideSection from './components/RegionGuideSection.vue'
 import SettingsReferenceSection from './components/SettingsReferenceSection.vue'
 
 const route = useRoute()
@@ -67,6 +68,7 @@ onMounted(() => {
 
       <article class="min-w-0 max-w-5xl space-y-10 pb-8">
         <GettingStartedSection />
+        <RegionGuideSection />
         <ReviewTipsSection />
         <FrakturReferenceSection />
         <SettingsReferenceSection />

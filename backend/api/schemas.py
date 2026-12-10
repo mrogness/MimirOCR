@@ -7,6 +7,7 @@ from datetime import datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+from backend.domain.ocr_masks import OcrMasks
 
 
 class ProjectBase(BaseModel):
@@ -36,6 +37,7 @@ class ProjectRead(ProjectBase):
     ocr_run_count: int = 0
     ocr_last_status: str | None = None
     ocr_last_elapsed_seconds: float | None = None
+    has_ocr_output: bool = False
 
 
 class ProjectsListResponse(BaseModel):
@@ -48,6 +50,7 @@ class ProjectLineRead(BaseModel):
     id: int
     page_id: int | None = None
     line_order: int | None = None
+    text_region: int | None = Field(default=None, ge=1)
     img_path: str | None = None
     bounding_box: dict[str, int] | None = None
     polygon_points: list[list[float]] | None = None
@@ -83,6 +86,7 @@ class DeletedLineSnapshot(BaseModel):
     id: int
     page_id: int
     line_order: int | None = None
+    text_region: int | None = Field(default=None, ge=1)
     img_path: str | None = None
     bounding_box: dict[str, Any] | None = None
     polygon_points: list[list[float]] | None = None
@@ -154,11 +158,12 @@ class OCRConfigOverride(BaseModel):
     ocr_model_path: str | None = None
     strict_top_to_bottom: bool | None = None
     disambiguate_ij: bool | None = None
+    page_masks: OcrMasks | None = None
 
 
 class OcrJobStartRequest(BaseModel):
-    """Stored upload token and optional configuration overrides for a new OCR run."""
-    upload_id: str
+    """Optional fresh upload token; omit it to rerun the project's saved PDF with new settings."""
+    upload_id: str | None = Field(default=None, min_length=1)
     config: OCRConfigOverride = Field(default_factory=OCRConfigOverride)
 
 
@@ -166,7 +171,7 @@ class OcrJobResponse(BaseModel):
     """Polling snapshot with lifecycle status, phase, progress, and page counts."""
     job_id: str
     project_id: int
-    upload_id: str
+    upload_id: str | None
     status: str
     phase: str
     progress: int
@@ -194,7 +199,7 @@ class ExportPdfRequest(BaseModel):
     Font sizes are points, margins are inches, and line_spacing is a font-size
     multiplier. Export code owns the rendering rules for each layout mode.
     """
-    layout_mode: Literal["source-lines", "reading"] = "source-lines"
+    layout_mode: Literal["source-lines", "reading", "original-overlay"] = "source-lines"
     font_family: Literal["Times-Roman", "Helvetica", "Courier"] = "Times-Roman"
     font_size: float = 12.0
     line_spacing: float = 1.35
@@ -206,3 +211,12 @@ class ExportPdfRequest(BaseModel):
     normalize_double_oblique_hyphen: bool = False
     fit_text_to_page: bool = True
     page_size: Literal["letter", "a4"] = "letter"
+
+
+class ExportProgressRead(BaseModel):
+    """Constructed output-page count for one tracked PDF download request."""
+    status: Literal["running", "succeeded", "failed"]
+    phase: Literal["preparing", "rendering", "finalizing", "completed", "failed"]
+    completed_pages: int = Field(ge=0)
+    total_pages: int = Field(ge=0)
+    error: str = ""

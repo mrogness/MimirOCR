@@ -29,6 +29,11 @@ class Project(Base):
     # Relationship to Pages
     pages = relationship("Page", back_populates="project", cascade="all, delete-orphan")
 
+    @property
+    def has_ocr_output(self) -> bool:
+        """Expose retained review pages even when a later OCR attempt is running or failed."""
+        return bool(self.pages)
+
 class Page(Base):
     """A persisted rasterized page and its review lines, owned by one project."""
     __tablename__ = 'pages'
@@ -59,6 +64,7 @@ class Line(Base):
     char_confidence = Column(String)
     char_positions = Column(String)
     line_order = Column(Integer)
+    text_region = Column(Integer)
     polygon_points = Column(String)
 
     # Relationship

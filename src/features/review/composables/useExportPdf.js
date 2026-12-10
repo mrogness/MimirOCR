@@ -2,27 +2,43 @@
  * @file Manage export settings and download PDF or training-data responses. Pending review
  * writes can be flushed through the supplied beforeExport hook.
  */
-import { ref } from 'vue'
+import { computed, getCurrentScope, onScopeDispose, ref, watch } from 'vue'
 
-import { getProjectSettings } from '../../../shared/services/appSettings'
+import { useProjectSpreadMode } from '../../../shared/services/appSettings'
 
 /**
  * Create export-dialog state and download actions for the selected project.
  * @param {object} dependencies - Project ID ref, backend fetch, and an awaited pre-export hook.
  * @returns {object} Export settings, busy/error feedback, and PDF/training-data actions.
  */
-export function useExportPdf({ projectId, backendFetch, beforeExport = async () => {} }) {
+export function useExportPdf({ projectId, backendFetch, beforeExport = async () => {}, getSourcePageCount = () => 0 }) {
+  const spreadMode = useProjectSpreadMode(projectId)
   const isExporting = ref(false)
   const showExportSettings = ref(false)
   const exportErrorMessage = ref('')
   const exportSuccessMessage = ref('')
+  const exportProgress = ref(null)
+  let activeController = null
+  let progressTimer = null
+  const exportButtonLabel = computed(() => {
+    if (!isExporting.value) return 'Export PDF'
+    const progress = exportProgress.value
+    return progress?.total_pages > 0
+      ? `Exporting ${progress.completed_pages}/${progress.total_pages}` : 'Exporting...'
+  })
+  const exportStatusMessage = computed(() => {
+    if (!isExporting.value || !exportProgress.value) return ''
+    return ({ preparing: 'Preparing original pages…', rendering: 'Constructing PDF pages…',
+      finalizing: 'Finishing PDF…', completed: 'Downloading PDF…' })[exportProgress.value.phase] || ''
+  })
   const exportSettings = ref({
     layout_mode: 'source-lines',
     font_family: 'Times-Roman',
     font_size: 12,
     line_spacing: 1.35,
     margin_in: 0.8,
-    spread_mode: 'split-spread',
+    get spread_mode() { return spreadMode.value },
+    set spread_mode(value) { spreadMode.value = value },
     join_historical_line_breaks: true,
     normalize_low_double_quote: true,
     normalize_long_s: true,
@@ -30,6 +46,58 @@ export function useExportPdf({ projectId, backendFetch, beforeExport = async () 
     fit_text_to_page: true,
     page_size: 'letter',
   })
+
+  /** Initialize one download operation and clear previous feedback. */
+  function beginExport() {
+    activeController = new AbortController()
+    isExporting.value = true
+    exportErrorMessage.value = ''
+    exportSuccessMessage.value = ''
+    exportProgress.value = null
+    return activeController
+  }
+
+  /** Stop counters and pending browser requests without changing a newer operation. */
+  function finishExport(controller) {
+    controller.abort()
+    if (activeController !== controller) return
+    if (progressTimer !== null) clearInterval(progressTimer)
+    progressTimer = null
+    activeController = null
+    isExporting.value = false
+    exportProgress.value = null
+  }
+
+  /** Dispose the active download when leaving this project or its component scope. */
+  function disposeExport() {
+    if (activeController) finishExport(activeController)
+  }
+
+  watch(projectId, disposeExport)
+  if (getCurrentScope()) onScopeDispose(disposeExport)
+
+  /** Poll one tracked request without overlapping reads or delivering obsolete snapshots. */
+  function startProgressPolling(id, progressId, controller) {
+    let inFlight = false
+    /** Tolerate startup races and temporary counter failures while the PDF request continues. */
+    async function poll() {
+      if (inFlight || controller.signal.aborted) return
+      inFlight = true
+      try {
+        const response = await backendFetch(`/export/projects/${id}/pdf/progress/${progressId}`,
+          { signal: controller.signal }, { retries: 0 })
+        if (!response.ok) return
+        const snapshot = await response.json()
+        if (!controller.signal.aborted && activeController === controller) exportProgress.value = snapshot
+      } catch (_error) {
+        // The download request remains authoritative for success or failure.
+      } finally {
+        inFlight = false
+      }
+    }
+    progressTimer = setInterval(poll, 750)
+    void poll()
+  }
 
   /**
    * Read an encoded or plain attachment filename, remove CR/LF characters, and return an
@@ -62,10 +130,12 @@ export function useExportPdf({ projectId, backendFetch, beforeExport = async () 
    * Clean up the temporary anchor/object URL, close settings on success, and throw API errors
    * for the caller's feedback handling.
    */
-  async function downloadExportFromEndpoint({ path, method = 'GET', body = null, defaultFilename, successPrefix }) {
+  async function downloadExportFromEndpoint({ path, method = 'GET', body = null, defaultFilename, successPrefix,
+    signal, retries = 1 }) {
     const requestInit = {
       method,
       headers: {},
+      signal,
     }
 
     if (body != null) {
@@ -73,7 +143,8 @@ export function useExportPdf({ projectId, backendFetch, beforeExport = async () 
       requestInit.body = JSON.stringify(body)
     }
 
-    const response = await backendFetch(path, requestInit)
+    const response = await backendFetch(path, requestInit, { retries })
+    if (signal?.aborted) throw new DOMException('Export view closed', 'AbortError')
 
     if (!response.ok) {
       let detail = `Unable to export (${response.status})`
@@ -89,6 +160,7 @@ export function useExportPdf({ projectId, backendFetch, beforeExport = async () 
     }
 
     const blob = await response.blob()
+    if (signal?.aborted) throw new DOMException('Export view closed', 'AbortError')
     const filename =
       extractFilenameFromHeader(response.headers.get('Content-Disposition')) ||
       defaultFilename
@@ -115,30 +187,41 @@ export function useExportPdf({ projectId, backendFetch, beforeExport = async () 
    */
   async function exportProjectPdf() {
     if (isExporting.value) return
-    isExporting.value = true
-    exportErrorMessage.value = ''
-    exportSuccessMessage.value = ''
+    const controller = beginExport()
+    const id = projectId.value
+    const settings = { ...exportSettings.value }
+    const tracked = settings.layout_mode === 'original-overlay'
+    if (tracked) {
+      const count = Number(getSourcePageCount())
+      exportProgress.value = { completed_pages: 0, phase: 'preparing',
+        total_pages: Number.isFinite(count) ? Math.max(0, count) * (settings.spread_mode === 'split-spread' ? 2 : 1) : 0 }
+    }
 
     try {
       await beforeExport()
+      if (controller.signal.aborted) return
       const query = new URLSearchParams({
-        ...exportSettings.value,
-        spread_mode: getProjectSettings(projectId.value).spreadMode,
-        font_size: String(Number(exportSettings.value.font_size)),
-        line_spacing: String(Number(exportSettings.value.line_spacing)),
-        margin_in: String(Number(exportSettings.value.margin_in)),
+        ...settings,
+        font_size: String(Number(settings.font_size)),
+        line_spacing: String(Number(settings.line_spacing)),
+        margin_in: String(Number(settings.margin_in)),
       })
+      if (tracked) query.set('progress_id', crypto.randomUUID())
 
-      await downloadExportFromEndpoint({
-        path: `/export/projects/${projectId.value}/pdf?${query.toString()}`,
+      const download = downloadExportFromEndpoint({
+        path: `/export/projects/${id}/pdf?${query.toString()}`,
         method: 'GET',
-        defaultFilename: `project_${projectId.value}_export.pdf`,
+        defaultFilename: `project_${id}_export.pdf`,
         successPrefix: 'Exported',
+        signal: controller.signal,
+        retries: tracked ? 0 : 1,
       })
+      if (tracked) startProgressPolling(id, query.get('progress_id'), controller)
+      await download
     } catch (error) {
-      exportErrorMessage.value = String(error)
+      if (!controller.signal.aborted) exportErrorMessage.value = String(error)
     } finally {
-      isExporting.value = false
+      finishExport(controller)
     }
   }
 
@@ -148,22 +231,23 @@ export function useExportPdf({ projectId, backendFetch, beforeExport = async () 
    */
   async function exportTrainingData() {
     if (isExporting.value) return
-    isExporting.value = true
-    exportErrorMessage.value = ''
-    exportSuccessMessage.value = ''
+    const controller = beginExport()
+    const id = projectId.value
 
     try {
       await beforeExport()
+      if (controller.signal.aborted) return
       await downloadExportFromEndpoint({
-        path: `/export/projects/${projectId.value}/training-data`,
+        path: `/export/projects/${id}/training-data`,
         method: 'GET',
-        defaultFilename: `project_${projectId.value}_training_data.zip`,
+        defaultFilename: `project_${id}_training_data.zip`,
         successPrefix: 'Exported',
+        signal: controller.signal,
       })
     } catch (error) {
-      exportErrorMessage.value = String(error)
+      if (!controller.signal.aborted) exportErrorMessage.value = String(error)
     } finally {
-      isExporting.value = false
+      finishExport(controller)
     }
   }
 
@@ -173,6 +257,9 @@ export function useExportPdf({ projectId, backendFetch, beforeExport = async () 
     exportErrorMessage,
     exportSuccessMessage,
     exportSettings,
+    exportProgress,
+    exportButtonLabel,
+    exportStatusMessage,
     exportProjectPdf,
     exportTrainingData,
   }

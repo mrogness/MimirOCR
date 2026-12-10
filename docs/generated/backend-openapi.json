@@ -149,6 +149,18 @@
               }
             ],
             "title": "Polygon Points"
+          },
+          "text_region": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text Region"
           }
         },
         "required": [
@@ -190,7 +202,8 @@
             "default": "source-lines",
             "enum": [
               "source-lines",
-              "reading"
+              "reading",
+              "original-overlay"
             ],
             "title": "Layout Mode",
             "type": "string"
@@ -240,6 +253,54 @@
           }
         },
         "title": "ExportPdfRequest",
+        "type": "object"
+      },
+      "ExportProgressRead": {
+        "description": "Constructed output-page count for one tracked PDF download request.",
+        "properties": {
+          "completed_pages": {
+            "minimum": 0.0,
+            "title": "Completed Pages",
+            "type": "integer"
+          },
+          "error": {
+            "default": "",
+            "title": "Error",
+            "type": "string"
+          },
+          "phase": {
+            "enum": [
+              "preparing",
+              "rendering",
+              "finalizing",
+              "completed",
+              "failed"
+            ],
+            "title": "Phase",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "running",
+              "succeeded",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "total_pages": {
+            "minimum": 0.0,
+            "title": "Total Pages",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "status",
+          "phase",
+          "completed_pages",
+          "total_pages"
+        ],
+        "title": "ExportProgressRead",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -357,6 +418,44 @@
         "title": "LineUpdateResponse",
         "type": "object"
       },
+      "MaskRectangle": {
+        "additionalProperties": false,
+        "description": "Normalized, half-open rectangle with its origin at the page's top-left.",
+        "properties": {
+          "x0": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "X0",
+            "type": "number"
+          },
+          "x1": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "X1",
+            "type": "number"
+          },
+          "y0": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Y0",
+            "type": "number"
+          },
+          "y1": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Y1",
+            "type": "number"
+          }
+        },
+        "required": [
+          "x0",
+          "y0",
+          "x1",
+          "y1"
+        ],
+        "title": "MaskRectangle",
+        "type": "object"
+      },
       "OCRConfigOverride": {
         "description": "Optional per-run values overriding the backend's project defaults.",
         "properties": {
@@ -417,6 +516,16 @@
               }
             ],
             "title": "Ocr Model Path"
+          },
+          "page_masks": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OcrMasks"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "strict_top_to_bottom": {
             "anyOf": [
@@ -567,8 +676,15 @@
             "title": "Transcript Path"
           },
           "upload_id": {
-            "title": "Upload Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upload Id"
           }
         },
         "required": [
@@ -585,19 +701,24 @@
         "type": "object"
       },
       "OcrJobStartRequest": {
-        "description": "Stored upload token and optional configuration overrides for a new OCR run.",
+        "description": "Optional fresh upload token; omit it to rerun the project's saved PDF with new settings.",
         "properties": {
           "config": {
             "$ref": "#/components/schemas/OCRConfigOverride"
           },
           "upload_id": {
-            "title": "Upload Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upload Id"
           }
         },
-        "required": [
-          "upload_id"
-        ],
         "title": "OcrJobStartRequest",
         "type": "object"
       },
@@ -616,6 +737,48 @@
           "jobs"
         ],
         "title": "OcrJobsListResponse",
+        "type": "object"
+      },
+      "OcrMasks": {
+        "additionalProperties": false,
+        "description": "Shared mask with complete replacements keyed by one-based source page number.\n\nAn empty page override deliberately processes its entire page. Overrides never\ninherit future edits to the shared mask until explicitly removed.",
+        "properties": {
+          "default_mask": {
+            "$ref": "#/components/schemas/PageMask"
+          },
+          "pages": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/PageMask"
+            },
+            "title": "Pages",
+            "type": "object"
+          }
+        },
+        "title": "OcrMasks",
+        "type": "object"
+      },
+      "PageMask": {
+        "additionalProperties": false,
+        "description": "Ordered explicit text regions, or the whole page; subtract exclusions last.\n\nInclusion array order is reading order. Empty inclusion means the whole page.",
+        "properties": {
+          "exclude": {
+            "items": {
+              "$ref": "#/components/schemas/MaskRectangle"
+            },
+            "maxItems": 200,
+            "title": "Exclude",
+            "type": "array"
+          },
+          "include": {
+            "items": {
+              "$ref": "#/components/schemas/MaskRectangle"
+            },
+            "maxItems": 200,
+            "title": "Include",
+            "type": "array"
+          }
+        },
+        "title": "PageMask",
         "type": "object"
       },
       "PdfDpiAnalysisResponse": {
@@ -861,6 +1024,18 @@
               }
             ],
             "title": "Polygon Points"
+          },
+          "text_region": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text Region"
           }
         },
         "required": [
@@ -988,6 +1163,11 @@
               }
             ],
             "title": "Date Modified"
+          },
+          "has_ocr_output": {
+            "default": false,
+            "title": "Has Ocr Output",
+            "type": "boolean"
           },
           "id": {
             "title": "Id",
@@ -1234,13 +1414,31 @@
           },
           {
             "in": "query",
+            "name": "progress_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Progress Id"
+            }
+          },
+          {
+            "in": "query",
             "name": "layout_mode",
             "required": false,
             "schema": {
               "default": "source-lines",
               "enum": [
                 "source-lines",
-                "reading"
+                "reading",
+                "original-overlay"
               ],
               "title": "Layout Mode",
               "type": "string"
@@ -1407,6 +1605,23 @@
               "title": "Project Id",
               "type": "integer"
             }
+          },
+          {
+            "in": "query",
+            "name": "progress_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Progress Id"
+            }
           }
         ],
         "requestBody": {
@@ -1440,6 +1655,59 @@
           }
         },
         "summary": "Export Project Pdf Post",
+        "tags": [
+          "export"
+        ]
+      }
+    },
+    "/export/projects/{project_id}/pdf/progress/{progress_id}": {
+      "get": {
+        "description": "Read an ephemeral counter while the separate PDF download request is still running.",
+        "operationId": "get_pdf_export_progress_export_projects__project_id__pdf_progress__progress_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "progress_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Progress Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportProgressRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Pdf Export Progress",
         "tags": [
           "export"
         ]
@@ -1864,7 +2132,7 @@
         ]
       },
       "post": {
-        "description": "Admit and start an OCR job for an existing project and upload token.\n\nThe job service reserves the runtime and starts background execution. Translate\nadmission and validation errors to HTTP responses and return the initial polling\nsnapshot.",
+        "description": "Start OCR from a fresh upload token or the project's saved PDF when the token is omitted.\n\nThe job service reserves the runtime and starts background execution. Translate\nadmission and validation errors to HTTP responses and return the initial polling\nsnapshot.",
         "operationId": "start_ocr_job_ocr_projects__project_id__jobs_post",
         "parameters": [
           {

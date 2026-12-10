@@ -15,6 +15,8 @@ defineProps({
   selectedPdf: { type: Object, default: null },
   /** Cleaned selected/stored PDF filename shown in project details. */
   activePdfDisplayName: { type: String, default: '' },
+  /** Disable replacing the source while a submission, OCR run, or restart is active. */
+  isBusy: { type: Boolean, default: false },
 })
 
 const emit = defineEmits([
@@ -66,7 +68,9 @@ function onPdfSelected(event) {
         class="block cursor-pointer rounded border border-dashed border-brand-300 bg-brand-50/50 px-3 py-3 hover:bg-brand-100/50"
       >
         <div class="min-w-0">
-          <p class="text-xs font-medium uppercase tracking-wide text-brand-500">PDF File</p>
+          <p class="text-xs font-medium uppercase tracking-wide text-brand-500">
+            {{ project?.source_pdf_name ? 'Replace PDF' : 'Choose PDF' }}
+          </p>
           <p class="mt-1 truncate text-sm text-brand-800">
             {{ activePdfDisplayName || 'Click to select a PDF file' }}
           </p>
@@ -77,12 +81,16 @@ function onPdfSelected(event) {
         :id="selectedPdfInputId"
         type="file"
         accept=".pdf, application/pdf"
+        :disabled="isBusy"
         class="hidden"
         @change="onPdfSelected"
       />
 
       <p v-if="project?.source_pdf_name && !selectedPdf" class="mt-2 text-xs text-brand-500">
-        Showing previously uploaded file for this project.
+        Saved in this project. Run OCR uses this PDF with your current settings.
+      </p>
+      <p v-if="selectedPdf && project?.source_pdf_name" class="mt-2 text-xs text-brand-500">
+        This selection replaces the saved PDF and clears its transcription when uploaded.
       </p>
     </div>
   </div>

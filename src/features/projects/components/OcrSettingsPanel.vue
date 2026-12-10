@@ -3,6 +3,7 @@
  * @file Collect rasterization, segmentation, and recognition choices for the next OCR run.
  */
 import AppHelp from '../../../shared/components/AppHelp.vue'
+import PageLayoutSelect from '../../../shared/components/PageLayoutSelect.vue'
 
 defineProps({
   /** Whether source scan-resolution analysis is currently pending. */
@@ -13,8 +14,6 @@ defineProps({
   dpiAnalysisError: { type: String, default: '' },
   /** Current editable processing-DPI input, accepting string or numeric control values. */
   dpiInput: { type: [String, Number], default: '300' },
-  /** Current editable line-crop binarization threshold input. */
-  thresholdInput: { type: [String, Number], default: '170' },
   /** Whether a source scan is treated as a single page or split into left/right book-page regions. */
   spreadMode: { type: String, default: 'split-spread' },
   /** Whether to override learned reading order with the geometric region/line ordering option. */
@@ -26,8 +25,6 @@ defineProps({
 const emit = defineEmits([
   /** Emit the edited processing-DPI control value. */
   'update:dpi-input',
-  /** Emit the edited binarization threshold control value. */
-  'update:threshold-input',
   /** Emit the requested single-page or split-spread layout preference. */
   'update:spread-mode',
   /** Emit the boolean geometric reading-order preference. */
@@ -42,7 +39,7 @@ const emit = defineEmits([
     <h3 class="text-base font-semibold text-brand-800">OCR Settings</h3>
     <p class="mt-1 text-sm text-brand-500">Adjust processing options before submitting OCR.</p>
 
-    <div class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+    <div class="mt-4 grid grid-cols-1 gap-5">
       <div>
         <div class="flex items-center gap-2">
           <div class="flex items-center gap-2">
@@ -98,37 +95,8 @@ const emit = defineEmits([
         </template>
       </div>
 
-      <div>
-        <div class="flex items-center gap-2">
-          <label class="block text-sm font-medium text-brand-700">Binarization Threshold</label>
-          <AppHelp label="About Binarization Threshold" title="Binarization Threshold"
-            intro="The binarization threshold affects how grayscale images are converted to black and white."
-            link-href="/info#binarization-threshold" link-label="More details in Info" trigger-text="?">
-            <p>
-              Adjusting the binarization threshold can improve OCR accuracy for images with varying contrast. This
-              value can be between 0 and 256, where lower values make the image darker and higher values make it
-              lighter.
-            </p>
-            <p>
-              Note: In an OCR run, binarization is only applied after lines of text have been extracted from the
-              images, before OCR is performed on each line.
-            </p>
-          </AppHelp>
-        </div>
-        <input :value="thresholdInput" type="number" min="0" max="256" step="5"
-          class="mt-1 w-full rounded border border-brand-300 px-3 py-2 text-sm"
-          @input="emit('update:threshold-input', $event.target.value)" />
-      </div>
-
-      <div>
-        <label class="block text-sm font-medium text-brand-700">Page Layout</label>
-        <select :value="spreadMode"
-          class="mt-1 w-full rounded border border-brand-300 bg-white px-3 py-2 text-sm text-brand-900"
-          @change="emit('update:spread-mode', $event.target.value)">
-          <option value="split-spread">Split Left/Right Spread</option>
-          <option value="single">Single Page Per Scan</option>
-        </select>
-      </div>
+      <PageLayoutSelect :model-value="spreadMode"
+        @update:model-value="emit('update:spread-mode', $event)" />
 
       <div class="flex items-end">
         <label class="flex items-center gap-2 text-sm text-brand-700">
@@ -138,7 +106,7 @@ const emit = defineEmits([
         </label>
       </div>
 
-      <div class="sm:col-span-2">
+      <div class="min-w-0">
         <label class="flex items-center gap-2 text-sm text-brand-700">
           <input :checked="ijDisambiguation" type="checkbox"
             @change="emit('update:ij-disambiguation', $event.target.checked)" />

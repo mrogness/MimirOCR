@@ -45,7 +45,7 @@ def start_ocr_job(
     payload: OcrJobStartRequest,
     db: Session = Depends(get_db),
 ) -> OcrJobResponse:
-    """Admit and start an OCR job for an existing project and upload token.
+    """Start OCR from a fresh upload token or the project's saved PDF when the token is omitted.
 
     The job service reserves the runtime and starts background execution. Translate
     admission and validation errors to HTTP responses and return the initial polling

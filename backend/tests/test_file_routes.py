@@ -28,6 +28,7 @@ from backend.api.schemas import PdfDpiAnalysisResponse
 from backend.persistence.models import Base, Line, Page, Project
 from backend.services.job_store import JobStore
 from backend.services.pdf_dpi import PdfDpiAnalysisError
+from backend.runtime.gate import RuntimeGate
 
 
 @pytest.fixture
@@ -47,6 +48,7 @@ def file_api(tmp_path, monkeypatch):
     app.dependency_overrides[get_db] = override_get_db
     store = JobStore()
     monkeypatch.setattr(file_routes, "job_store", store)
+    monkeypatch.setattr(file_routes, "runtime_gate", RuntimeGate())
     roots = {}
     for accessor, name in (
         ("get_output_dir", "output"),
@@ -186,6 +188,27 @@ def test_upload_wrong_content_type_preserves_existing_data(existing_projects, pd
     assert response.json() == {"detail": "Only PDF files allowed"}
     assert project_snapshot(existing, 1) == before
     assert len(list(existing.api.uploads.iterdir())) == 2
+
+
+@pytest.mark.parametrize("data", [b"", b"not a PDF"])
+def test_invalid_pdf_preserves_saved_source_and_review(existing_projects, data):
+    before = project_snapshot(existing_projects, 1)
+    response = upload_pdf(existing_projects.api, 1, data)
+    assert response.status_code == 400
+    assert project_snapshot(existing_projects, 1) == before
+    assert file_routes.runtime_gate.snapshot()["runtime_state"] == "idle"
+
+
+def test_pdf_replacement_cannot_delete_the_source_of_an_active_job(existing_projects, pdf_bytes):
+    before = project_snapshot(existing_projects, 1)
+    reservation = file_routes.runtime_gate.try_begin_job(1)
+    assert reservation is not None
+    try:
+        response = upload_pdf(existing_projects.api, 1, pdf_bytes)
+        assert response.status_code == 409
+        assert project_snapshot(existing_projects, 1) == before
+    finally:
+        file_routes.runtime_gate.release_reservation(reservation)
 
 
 @pytest.mark.parametrize("path", ["/files/projects/1/upload-pdf", "/files/analyze-pdf-dpi"])

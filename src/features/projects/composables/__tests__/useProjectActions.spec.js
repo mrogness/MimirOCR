@@ -81,4 +81,10 @@ describe('project actions', () => {
     await api.openReviewView()
     expect(router.push).toHaveBeenCalledWith({ name: 'projectReview', params: { id: 7 } })
   })
+
+  it.each(['running', 'failed'])('opens retained output after a %s rerun', async (status) => {
+    project.value = { id: 7, ocr_last_status: status, has_ocr_output: true }
+    await api.openReviewView()
+    expect(router.push).toHaveBeenCalledWith({ name: 'projectReview', params: { id: 7 } })
+  })
 })

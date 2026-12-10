@@ -36,7 +36,7 @@ owns file selection feedback, settings, upload, and job submission.
 
 ## 3. Start OCR and follow progress
 
-Start processing. The client first sends multipart `file` data to
+Select **Upload and Run OCR**. The client first sends multipart `file` data to
 `POST /files/projects/{project_id}/upload-pdf`. The response contains an
 `upload_id`; it is not an OCR job ID. A successful replacement upload clears the
 previous dataset, so use a new project when you need to preserve an earlier run.
@@ -60,6 +60,15 @@ The API returns a job snapshot. Admission can fail with HTTP 409 while another
 job or restart reservation owns the runtime. Once admitted, later processing
 errors appear in a job with `status: "failed"` and an `error` message.
 
+For later runs, **Run OCR** reuses the project's saved PDF and sends the same
+job request with `upload_id` omitted (or null). No upload token is needed, even
+after restarting the application. The current masks and processing settings are
+sent each time. Previous review results stay available if processing fails;
+a successful rerun replaces the text and any review corrections. Use another
+project if you need to retain both versions. **Replace PDF** selects a new file;
+uploading it clears the old dataset and removes only the application-owned old
+PDF. Missing saved files require selecting the PDF again.
+
 `useOcrPolling()` polls `GET /ocr/jobs/{job_id}` without overlapping requests.
 Watch the preparing, segmenting, OCR, and exporting phases. The worker chain is:
 
@@ -71,7 +80,8 @@ Watch the preparing, segmenting, OCR, and exporting phases. The worker chain is:
 | Recognize | `backend/workers/recognizer/engine.py` | Text and confidence metadata |
 | Persist | `backend/services/ocr_jobs.py:run_ocr_job` and repository | SQLite pages/lines and finished job |
 
-Only proceed to review after `succeeded`. A failed job is not fixed by repeatedly
+Review newly generated results after `succeeded`; a failed rerun can still expose
+previously saved review output through `has_ocr_output`. A failed job is not fixed by repeatedly
 polling it. Job/upload records belong to the current API process and are not durable;
 the project and successfully persisted review data are stored in SQLite.
 
